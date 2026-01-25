@@ -1,132 +1,156 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
+import TokenGate from './components/TokenGate.vue'
+import {
+  BeakerIcon,
+  HomeIcon,
+  FolderIcon,
+  ArrowLeftOnRectangleIcon,
+} from '@heroicons/vue/24/outline'
 
-const testSuites = ref([
-  { name: 'Unit Tests', total: 1247, passed: 1243, failed: 4, coverage: '92%' },
-  { name: 'Integration Tests', total: 456, passed: 451, failed: 5, coverage: '87%' },
-  { name: 'E2E Tests', total: 89, passed: 87, failed: 2, coverage: '78%' },
-  { name: 'Performance Tests', total: 34, passed: 33, failed: 1, coverage: '85%' },
-])
+const route = useRoute()
+const tokenGate = ref(null)
+const isEmbeddedInShell = ref(false)
+
+// Check if running embedded in shell
+onMounted(() => {
+  const isInIframe = window.self !== window.top
+  const hasToken = !!window.__PLATE_AUTH_TOKEN__
+  
+  isEmbeddedInShell.value = isInIframe || hasToken
+  
+  console.log('[Assure MFE] Checking if embedded:', { isInIframe, hasToken, isEmbeddedInShell: isEmbeddedInShell.value })
+  
+  // Listen for postMessage from parent shell
+  window.addEventListener('message', (event) => {
+    if (event.data?.type === 'plate:auth:token' && event.data?.token) {
+      console.log('[Assure MFE] Received token from parent')
+      isEmbeddedInShell.value = true
+    }
+  })
+  
+  // Listen for shell token updates
+  window.addEventListener('plate:auth:token-changed', () => {
+    isEmbeddedInShell.value = !!window.__PLATE_AUTH_TOKEN__
+  })
+})
+
+const isStandalone = computed(() => !isEmbeddedInShell.value)
+
+const navigation = [
+  { name: 'Dashboard', path: '/', icon: HomeIcon },
+  { name: 'Test Projects', path: '/test-projects', icon: FolderIcon },
+]
+
+function handleTokenSet(token) {
+  console.log('[Assure MFE] Token set successfully')
+  const isInIframe = window.self !== window.top
+  if (isInIframe) {
+    isEmbeddedInShell.value = true
+  }
+}
+
+function handleLogout() {
+  if (confirm('Clear authentication token?')) {
+    tokenGate.value?.clearToken()
+  }
+}
 </script>
 
 <template>
-  <div class="assure-container">
-    <div class="header">
-      <h1>✅ Assure - Quality & Testing</h1>
-      <p>Automated testing and quality assurance</p>
-    </div>
-    
-    <div class="test-grid">
-      <div v-for="suite in testSuites" :key="suite.name" class="test-card">
-        <h3>{{ suite.name }}</h3>
-        <div class="test-stats">
-          <div class="stat-row">
-            <span class="label">Total:</span>
-            <span class="value">{{ suite.total }}</span>
-          </div>
-          <div class="stat-row">
-            <span class="label">Passed:</span>
-            <span class="value passed">{{ suite.passed }}</span>
-          </div>
-          <div class="stat-row">
-            <span class="label">Failed:</span>
-            <span class="value failed">{{ suite.failed }}</span>
-          </div>
-          <div class="stat-row">
-            <span class="label">Coverage:</span>
-            <span class="value">{{ suite.coverage }}</span>
+  <TokenGate ref="tokenGate" @token-set="handleTokenSet">
+    <div class="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <!-- Navigation Bar (only in standalone mode) -->
+      <nav v-if="isStandalone" class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-lg border-b border-slate-200/60 dark:border-slate-800/60 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div class="flex justify-between h-14">
+            <div class="flex items-center">
+              <!-- Logo -->
+              <div class="flex items-center gap-3 mr-8">
+                <div class="w-8 h-8 bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg flex items-center justify-center shadow-sm">
+                  <BeakerIcon class="w-4 h-4 text-white" />
+                </div>
+                <span class="text-base font-semibold text-slate-900 dark:text-white tracking-tight">Assure</span>
+              </div>
+              
+              <!-- Navigation Links -->
+              <div class="hidden sm:flex sm:items-center sm:gap-1">
+                <RouterLink
+                  v-for="item in navigation"
+                  :key="item.path"
+                  :to="item.path"
+                  :class="[
+                    'flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200',
+                    route.path === item.path || (item.path !== '/' && route.path.startsWith(item.path))
+                      ? 'bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  ]"
+                >
+                  <component :is="item.icon" class="w-4 h-4" />
+                  {{ item.name }}
+                </RouterLink>
+              </div>
+            </div>
+
+            <!-- Right side -->
+            <div class="flex items-center gap-2">
+              <button
+                @click="handleLogout"
+                class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                title="Clear Token"
+              >
+                <ArrowLeftOnRectangleIcon class="w-4 h-4" />
+                <span class="hidden sm:inline">Logout</span>
+              </button>
+            </div>
           </div>
         </div>
-        <div class="progress-bar">
-          <div class="progress" :style="{ width: suite.coverage }"></div>
-        </div>
-      </div>
+      </nav>
+
+      <!-- Main Content -->
+      <main :class="[isStandalone ? 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6' : 'p-6']">
+        <RouterView />
+      </main>
     </div>
-  </div>
+  </TokenGate>
 </template>
 
-<style scoped>
-.assure-container {
-  min-height: 100vh;
-  background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
-  padding: 2rem;
-  color: white;
-}
-
-.header {
-  margin-bottom: 2rem;
-}
-
-.header h1 {
-  font-size: 2.5rem;
-  margin: 0 0 0.5rem 0;
-}
-
-.header p {
-  font-size: 1.1rem;
-  opacity: 0.9;
-}
-
-.test-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 1.5rem;
-}
-
-.test-card {
-  background: rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(10px);
-  padding: 1.5rem;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.test-card h3 {
-  margin: 0 0 1rem 0;
-  font-size: 1.3rem;
-}
-
-.test-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-
-.stat-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.stat-row .label {
-  font-size: 0.9rem;
-  opacity: 0.8;
-}
-
-.stat-row .value {
-  font-weight: 600;
-  font-size: 1.1rem;
-}
-
-.value.passed {
-  color: #4caf50;
-}
-
-.value.failed {
-  color: #f44336;
-}
-
-.progress-bar {
+<style>
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
   height: 8px;
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  overflow: hidden;
 }
 
-.progress {
-  height: 100%;
-  background: rgba(255, 255, 255, 0.9);
-  transition: width 0.3s ease;
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+/* Animations */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.fade-in {
+  animation: fade-in 0.3s ease-out forwards;
 }
 </style>
