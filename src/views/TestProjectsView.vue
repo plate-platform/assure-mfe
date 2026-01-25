@@ -11,7 +11,7 @@
           placeholder="Search projects..."
           class="w-64"
         />
-        <Button variant="primary" @click="showCreateModal = true">
+        <Button v-if="canCreateTest" variant="primary" @click="showCreateModal = true">
           <template #icon>
             <PlusIcon class="h-4 w-4" />
           </template>
@@ -99,7 +99,7 @@
         :icon="BeakerIcon"
       >
         <template #actions>
-          <Button variant="primary" @click="showCreateModal = true">
+          <Button v-if="canCreateTest" variant="primary" @click="showCreateModal = true">
             <template #icon>
               <PlusIcon class="h-4 w-4" />
             </template>
@@ -162,6 +162,7 @@
                   <span class="text-sm font-medium text-slate-600 dark:text-slate-400">{{ project.test_suites?.length || 0 }}</span>
                 </div>
                 <button
+                  v-if="canDeleteTest"
                   @click.prevent="confirmDeleteProject(project)"
                   class="p-2 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-all"
                   title="Delete Project"
@@ -431,6 +432,15 @@ import {
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, SearchInput, EmptyState, LoadingSpinner } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
+import { usePermissions } from '@/composables/usePermissions'
+import { useRoute, useRouter } from 'vue-router'
+
+// Setup permissions
+const { canCreateTest, canDeleteTest, canUpdateTest, isAdmin } = usePermissions()
+
+// Router for handling query params
+const route = useRoute()
+const router = useRouter()
 
 const projects = ref([])
 const loading = ref(true)
@@ -523,5 +533,12 @@ const deleteProject = async () => {
 
 onMounted(() => {
   fetchProjects()
+  
+  // Check if we should open the create modal (from dashboard)
+  if (route.query.create === 'true') {
+    showCreateModal.value = true
+    // Remove the query param to clean up the URL
+    router.replace({ path: route.path })
+  }
 })
 </script>

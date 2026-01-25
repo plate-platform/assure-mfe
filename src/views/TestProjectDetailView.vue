@@ -59,6 +59,7 @@
               </select>
 
               <Button
+                v-if="isEditor"
                 variant="purple"
                 @click="analyzeApp"
                 :loading="analyzing"
@@ -71,6 +72,7 @@
               </Button>
 
               <Button
+                v-if="canTriggerTestRun"
                 variant="success"
                 @click="runAllSuites"
                 :loading="runningAllTests"
@@ -82,6 +84,7 @@
               </Button>
 
               <Button
+                v-if="canCreateTest"
                 variant="secondary"
                 class="!bg-white/20 !text-white hover:!bg-white/30 border-0"
                 @click="showCreateSuiteModal = true"
@@ -93,6 +96,7 @@
               </Button>
 
               <Button
+                v-if="canCreateTest"
                 variant="primary"
                 class="!bg-white !text-purple-600 hover:!bg-purple-50"
                 @click="showGenerateModal = true"
@@ -728,6 +732,10 @@ import {
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, EmptyState, LoadingSpinner } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
+import { usePermissions } from '@/composables/usePermissions'
+
+// Setup permissions
+const { canCreateTest, canUpdateTest, canDeleteTest, canTriggerTestRun, isEditor } = usePermissions()
 
 const route = useRoute()
 const projectId = ref(route.params.id)
