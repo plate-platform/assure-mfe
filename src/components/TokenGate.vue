@@ -120,6 +120,13 @@ function handleTokenMessage(event) {
 }
 
 function checkExistingToken() {
+  const config = getConfig()
+  if (config.AUTH_ENABLED === false) {
+    console.log('[TokenGate] Auth disabled in config, bypassing authentication')
+    hasToken.value = true
+    return true
+  }
+
   // Priority 1: Check if running in shell (has global token)
   if (window.__PLATE_AUTH_TOKEN__) {
     console.log('[TokenGate] Running in shell context, using shell authentication')

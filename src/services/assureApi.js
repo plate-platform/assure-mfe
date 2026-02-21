@@ -13,13 +13,13 @@ class AssureAPI {
     if (window.__PLATE_AUTH_TOKEN__) {
       return window.__PLATE_AUTH_TOKEN__
     }
-    
+
     // Try localStorage (for standalone mode)
     const token = localStorage.getItem('plate_auth_token')
     if (token) {
       return token
     }
-    
+
     // Try sessionStorage (OIDC user object)
     const oidcStorageKey = `oidc.user:${this.config.AUTH_AUTHORITY}:${this.config.AUTH_CLIENT_ID}`
     const oidcUser = sessionStorage.getItem(oidcStorageKey)
@@ -31,7 +31,7 @@ class AssureAPI {
         console.error('Failed to parse OIDC user:', e)
       }
     }
-    
+
     return null
   }
 
@@ -39,27 +39,30 @@ class AssureAPI {
   async request(endpoint, options = {}) {
     const url = `${this.baseURL}${endpoint}`
     const token = this.getAuthToken()
-    
+
     const headers = {
       'Content-Type': 'application/json',
       ...options.headers,
     }
-    
+
     if (token) {
       headers['Authorization'] = `Bearer ${token}`
     }
-    
+
+    // Support AbortSignal for request cancellation
+    const fetchOptions = { ...options, headers }
+    if (options.signal) {
+      fetchOptions.signal = options.signal
+    }
+
     try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-      })
-      
+      const response = await fetch(url, fetchOptions)
+
       if (!response.ok) {
         const error = await response.json().catch(() => ({ error: response.statusText }))
         throw new Error(error.error || error.detail || `Request failed: ${response.status}`)
       }
-      
+
       // Handle empty responses (DELETE operations)
       const text = await response.text()
       if (!text) return null
@@ -184,9 +187,10 @@ class AssureAPI {
   }
 
   // ===== Test Runs =====
-  async listTestRuns(projectId) {
-    const params = projectId ? `?project_id=${projectId}` : ''
-    return this.request(`/test-runs${params}`)
+  async listTestRuns(projectId, page = 1, limit = 10) {
+    const params = new URLSearchParams({ page, limit })
+    if (projectId) params.append('project_id', projectId)
+    return this.request(`/test-runs?${params.toString()}`)
   }
 
   async getTestRun(id) {
@@ -196,6 +200,7 @@ class AssureAPI {
   async stopTestRun(id) {
     return this.request(`/test-runs/${id}/stop`, {
       method: 'POST',
+      body: JSON.stringify({}),
     })
   }
 
@@ -214,10 +219,11 @@ class AssureAPI {
     })
   }
 
-  async executeAutonomous(data) {
+  async executeAutonomous(data, options = {}) {
     return this.request('/execute-autonomous', {
       method: 'POST',
       body: JSON.stringify(data),
+      ...options,
     })
   }
 

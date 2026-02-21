@@ -306,20 +306,32 @@
                           <Badge :variant="getPriorityVariant(testCase.priority)">{{ testCase.priority }}</Badge>
                           <!-- Action buttons -->
                           <button
-                            v-if="executingTestCase !== testCase.id"
                             @click.stop="executeTestCase(testCase)"
-                            class="p-1.5 rounded-lg hover:bg-emerald-100 text-slate-500 hover:text-emerald-600 transition-colors"
+                            :disabled="executingAutonomous !== null || executingTestCase === testCase.id"
+                            :class="[
+                              'p-1.5 rounded-lg transition-colors',
+                              executingTestCase === testCase.id ? 'bg-emerald-100 text-emerald-600 animate-pulse' :
+                              executingAutonomous !== null ? 'text-slate-300 cursor-not-allowed' :
+                              'hover:bg-emerald-100 text-slate-500 hover:text-emerald-600'
+                            ]"
                             title="Run Test"
                           >
-                            <PlayIcon class="h-4 w-4" />
+                            <ArrowPathIcon v-if="executingTestCase === testCase.id" class="h-4 w-4 animate-spin" />
+                            <PlayIcon v-else class="h-4 w-4" />
                           </button>
                           <button
-                            v-if="executingAutonomous !== testCase.id"
-                            @click.stop="executeAutonomous(testCase)"
-                            class="p-1.5 rounded-lg hover:bg-purple-100 text-slate-500 hover:text-purple-600 transition-colors"
-                            title="Run with AI Autopilot"
+                            @click.stop="executingAutonomous === testCase.id ? stopExecution() : executeAutonomous(testCase)"
+                            :disabled="executingAutonomous !== null && executingAutonomous !== testCase.id"
+                            :class="[
+                              'p-1.5 rounded-lg transition-colors',
+                              executingAutonomous === testCase.id ? 'bg-red-100 text-red-600 hover:bg-red-200' :
+                              executingAutonomous !== null ? 'text-slate-300 cursor-not-allowed' :
+                              'hover:bg-purple-100 text-slate-500 hover:text-purple-600'
+                            ]"
+                            :title="executingAutonomous === testCase.id ? 'Stop AI Execution' : 'Run with AI Autopilot'"
                           >
-                            <SparklesIcon class="h-4 w-4" />
+                            <StopIcon v-if="executingAutonomous === testCase.id" class="h-4 w-4" />
+                            <SparklesIcon v-else class="h-4 w-4" />
                           </button>
                           <button
                             @click.stop="viewTestCode(testCase)"
@@ -374,12 +386,12 @@
         </div>
       </Card>
 
-      <!-- Live Browser View -->
-      <Card v-if="browserSession" :padding="false">
+      <!-- Live Browser View (BrowserBase Cloud only) -->
+      <Card v-if="browserSession && !browserSession.is_local" :padding="false">
         <div class="bg-gradient-to-r from-slate-700 to-slate-800 px-5 py-3 flex items-center justify-between">
           <div class="flex items-center gap-3">
             <ComputerDesktopIcon class="h-5 w-5 text-white" />
-            <span class="text-white font-semibold">{{ browserSession.is_local ? 'Local Browser' : 'Live Browser Session' }}</span>
+            <span class="text-white font-semibold">Live Browser Session</span>
             <span class="text-xs text-emerald-400 bg-emerald-900/30 px-2 py-1 rounded-full flex items-center gap-1">
               <span class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></span>
               {{ browserSession.status || 'Active' }}
@@ -409,12 +421,8 @@
           <div v-else class="absolute inset-0 flex items-center justify-center">
             <div class="text-center max-w-md px-8">
               <ComputerDesktopIcon class="h-20 w-20 text-purple-500 mx-auto mb-4" />
-              <h3 class="text-lg font-semibold text-white mb-2">
-                {{ isThinking ? 'AI Agent Running' : 'Local Browser Active' }}
-              </h3>
-              <p class="text-slate-400 text-sm">
-                {{ browserSession.is_local ? 'The browser is running in a separate window on your machine.' : 'Connecting to browser stream...' }}
-              </p>
+              <h3 class="text-lg font-semibold text-white mb-2">Connecting to Browser...</h3>
+              <p class="text-slate-400 text-sm">Waiting for browser stream to become available.</p>
             </div>
           </div>
         </div>
@@ -429,6 +437,8 @@
           </div>
         </div>
       </Card>
+
+
 
       <!-- Recent Test Runs -->
       <Card :padding="false">
@@ -454,6 +464,140 @@
             </div>
           </div>
         </template>
+
+        <!-- Live Test Run Panel (Shows at the top when running) -->
+        <div v-if="executingAutonomous || executingTestCase" class="bg-blue-50/50 dark:bg-blue-900/20 border-b border-slate-200 dark:border-slate-700">
+          <div class="px-5 py-4 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" @click="isLiveRunExpanded = !isLiveRunExpanded">
+            <div class="flex items-center justify-between group">
+              <div class="flex items-center gap-4">
+                <!-- Status Icon -->
+                <div class="h-10 w-10 rounded-full flex items-center justify-center bg-blue-100 dark:bg-blue-900/40">
+                   <ArrowPathIcon class="h-5 w-5 text-blue-600 animate-spin" />
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <p class="text-sm font-medium text-slate-900 dark:text-white">Live Test Run</p>
+                    <span class="text-xs text-blue-600 dark:text-blue-400 font-mono flex items-center gap-1">
+                      <span class="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse"></span>
+                      Running
+                    </span>
+                    <Badge :variant="executingAutonomous ? 'purple' : 'primary'">
+                      {{ executingAutonomous ? '🤖 AI' : '👤 Manual' }}
+                    </Badge>
+                  </div>
+                  <div class="flex items-center gap-3 mt-0.5">
+                    <span class="text-xs text-slate-500">
+                      <ClockIcon class="h-3 w-3 inline mr-0.5" />
+                      {{ elapsedTime }}
+                    </span>
+                    <span v-if="latestReasoning" class="text-xs text-purple-600 dark:text-purple-400 truncate max-w-[300px]">
+                      {{ latestReasoning }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center gap-4">
+                 <Button size="sm" variant="danger" @click.stop="stopExecution">Stop</Button>
+                 <ChevronDownIcon :class="['h-5 w-5 text-slate-400 transition-transform', isLiveRunExpanded ? 'rotate-180' : '']" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Expanded Live Details (styled like Recent Run details) -->
+          <div v-show="isLiveRunExpanded" class="px-5 pb-5 pl-14">
+             <!-- AI Reasoning Box if active -->
+             <div v-if="isThinking || latestReasoning" class="mb-4 bg-slate-50 dark:bg-slate-800 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
+                <div class="flex items-start gap-2">
+                   <SparklesIcon :class="['h-4 w-4 mt-0.5', isThinking ? 'text-purple-500 animate-pulse' : 'text-slate-400']" />
+                   <div>
+                      <p class="text-xs font-semibold text-slate-500 mb-0.5">AI Reasoning</p>
+                      <p class="text-sm text-slate-700 dark:text-slate-300">{{ latestReasoning || 'Thinking...' }}</p>
+                   </div>
+                </div>
+             </div>
+
+             <!-- Live Steps Table -->
+             <div v-if="liveRunSteps.length > 0" class="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+                <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
+                  <thead class="bg-slate-50 dark:bg-slate-800">
+                    <tr>
+                      <th class="px-4 py-2.5 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-16">Step #</th>
+                      <th class="px-4 py-2.5 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-24">Action</th>
+                      <th class="px-4 py-2.5 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Description</th>
+                      <th class="px-4 py-2.5 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider w-28">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody class="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+                    <template v-for="(step, index) in liveRunSteps" :key="index">
+                      <!-- Step Row -->
+                      <tr :class="['text-sm transition-colors', step.status === 'failed' ? 'bg-red-50/50 dark:bg-red-900/10 hover:bg-red-50 dark:hover:bg-red-900/20' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50']">
+                        <td class="px-4 py-2.5 text-slate-400 dark:text-slate-500 text-center font-mono text-xs">{{ step.step_number || index + 1 }}</td>
+                        <td class="px-4 py-2.5">
+                          <span :class="[
+                            'inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
+                            step.action === 'click' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' :
+                            step.action === 'type' || step.action === 'fill' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' :
+                            step.action === 'navigate' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300' :
+                            step.action === 'scroll' ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300' :
+                            step.action === 'wait' ? 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300' :
+                            'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
+                          ]">{{ step.action || step.type || '—' }}</span>
+                        </td>
+                        <td class="px-4 py-2.5 text-slate-700 dark:text-slate-300 text-sm">
+                          <span>{{ formatStepAction(step) }}</span>
+                        </td>
+                        <td class="px-4 py-2.5">
+                          <div class="flex items-center gap-2">
+                            <span v-if="step.status === 'passed' || step.status === 'healed'" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                              <CheckCircleIcon class="h-3.5 w-3.5" />
+                              {{ step.status === 'healed' ? 'Healed' : 'Passed' }}
+                            </span>
+                            <span v-else-if="step.status === 'failed'" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                              <XCircleIcon class="h-3.5 w-3.5" />
+                              Failed
+                            </span>
+                            <span v-else-if="step.status === 'running'" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                              <ArrowPathIcon class="h-3.5 w-3.5 animate-spin" />
+                              Running
+                            </span>
+                            <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400">
+                              Pending
+                            </span>
+                            <!-- View Details button for failed steps -->
+                            <button v-if="step.status === 'failed'" @click="expandedStepIndex = expandedStepIndex === index ? null : index" class="ml-1 text-xs text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 underline decoration-dotted cursor-pointer transition-colors">
+                              {{ expandedStepIndex === index ? 'Hide Details' : 'View Details' }}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      <!-- Expanded Error Details Row -->
+                      <tr v-if="step.status === 'failed' && expandedStepIndex === index">
+                        <td colspan="4" class="px-4 py-3 bg-red-50 dark:bg-red-900/15 border-l-4 border-red-400 dark:border-red-600">
+                          <div class="space-y-3">
+                            <!-- Error Trace -->
+                            <div v-if="step.error">
+                              <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 uppercase tracking-wide">Error Trace</p>
+                              <pre class="text-xs text-red-600 dark:text-red-300 bg-red-100 dark:bg-red-900/30 p-2.5 rounded-md overflow-x-auto font-mono whitespace-pre-wrap border border-red-200 dark:border-red-800">{{ step.error }}</pre>
+                            </div>
+                            <!-- Screenshot -->
+                            <div v-if="step.screenshot">
+                              <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 uppercase tracking-wide">Failure Screenshot</p>
+                              <img :src="step.screenshot" alt="Failure screenshot" class="max-w-full h-auto rounded-md border border-red-200 dark:border-red-800 shadow-sm max-h-80" />
+                            </div>
+                            <p v-if="!step.error && !step.screenshot" class="text-xs text-red-500 dark:text-red-400 italic">No additional debug information available.</p>
+                          </div>
+                        </td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+             </div>
+             <div v-else class="flex items-center gap-2 text-sm text-slate-500 italic p-2 bg-slate-50 dark:bg-slate-800 rounded border border-dashed border-slate-300 dark:border-slate-700">
+                <ArrowPathIcon class="h-4 w-4 animate-spin" />
+                Waiting for steps...
+             </div>
+          </div>
+        </div>
 
         <EmptyState
           v-if="testRuns.length === 0"
@@ -538,6 +682,53 @@
           </li>
         </ul>
       </Card>
+      
+      <!-- Pagination Controls for Test Runs -->
+      <div v-if="testRuns.length > 0 || currentPage > 1" class="flex items-center justify-between px-4 py-3 sm:px-6">
+        <div class="flex flex-1 justify-between sm:hidden">
+          <Button 
+            variant="secondary" 
+            :disabled="currentPage === 1" 
+            @click="changePage(currentPage - 1)"
+          >
+            Previous
+          </Button>
+          <Button 
+            variant="secondary" 
+            :disabled="!hasMoreRuns" 
+            @click="changePage(currentPage + 1)"
+          >
+            Next
+          </Button>
+        </div>
+        <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+          <div>
+            <p class="text-sm text-slate-700 dark:text-slate-300">
+              Showing page <span class="font-medium">{{ currentPage }}</span>
+            </p>
+          </div>
+          <div>
+            <nav class="isolate inline-flex -space-x-px rounded-md shadow-sm" aria-label="Pagination">
+              <button
+                @click="changePage(currentPage - 1)"
+                :disabled="currentPage === 1"
+                class="relative inline-flex items-center rounded-l-md px-2 py-2 text-slate-400 ring-1 ring-inset ring-slate-300 dark:ring-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 focus:z-20 focus:outline-offset-0 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <span class="sr-only">Previous</span>
+                <ArrowLeftIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                @click="changePage(currentPage + 1)"
+                :disabled="!hasMoreRuns"
+                class="relative inline-flex items-center rounded-r-md px-2 py-2 text-slate-400 ring-1 ring-inset ring-slate-300 dark:ring-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 focus:z-20 focus:outline-offset-0 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <span class="sr-only">Next</span>
+                <ArrowRightIcon class="h-4 w-4" aria-hidden="true" />
+              </button>
+            </nav>
+          </div>
+        </div>
+      </div>
     </template>
 
     <!-- Create Suite Modal -->
@@ -694,6 +885,17 @@
         </div>
       </Dialog>
     </TransitionRoot>
+    <!-- Confirmation Modal -->
+    <ConfirmationModal
+      :show="showConfirmationModal"
+      :title="confirmationConfig.title"
+      :message="confirmationConfig.message"
+      :confirm-text="confirmationConfig.confirmText"
+      :type="confirmationConfig.type"
+      :loading="confirmationConfig.loading"
+      @close="closeConfirmationModal"
+      @confirm="handleConfirmation"
+    />
   </div>
 </template>
 
@@ -729,8 +931,10 @@ import {
   CursorArrowRaysIcon,
   ComputerDesktopIcon,
   TrashIcon,
+  StopIcon,
+  ExclamationTriangleIcon,
 } from '@heroicons/vue/24/outline'
-import { PageHeader, Card, Button, Badge, StatusBadge, EmptyState, LoadingSpinner } from '@/components/common'
+import { PageHeader, Card, Button, Badge, StatusBadge, EmptyState, LoadingSpinner, ConfirmationModal } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
 import { usePermissions } from '@/composables/usePermissions'
 
@@ -754,10 +958,24 @@ const generating = ref(false)
 const showCreateSuiteModal = ref(false)
 const showGenerateModal = ref(false)
 const showCodeModal = ref(false)
+const showConfirmationModal = ref(false)
+const confirmationConfig = ref({
+  title: '',
+  message: '',
+  confirmText: 'Confirm',
+  type: 'danger',
+  loading: false,
+  action: null
+})
 const expandedSuite = ref(null)
 const expandedTestCase = ref(null)
 const expandedRun = ref(null)
 const selectedTestCase = ref(null)
+
+// Pagination
+const currentPage = ref(1)
+const itemsPerPage = ref(5)
+const hasMoreRuns = ref(false)
 
 // Execution state
 const browserType = ref('local')
@@ -771,6 +989,15 @@ const latestReasoning = ref('')
 const isThinking = ref(false)
 const testRunFilter = ref('all')
 const aiSuggestions = ref([])
+const liveRunSteps = ref([])
+const isLiveRunExpanded = ref(true)
+const activeRunId = ref(null)
+const expandedStepIndex = ref(null)
+const executionStartTime = ref(null)
+const elapsedTime = ref('0:00')
+let pollTimer = null
+let elapsedTimer = null
+let autonomousAbortController = null
 
 // Forms
 const newSuite = ref({ name: '', description: '', status: 'draft' })
@@ -818,9 +1045,20 @@ const fetchTestCases = async (suiteId) => {
   }
 }
 
+const changePage = (newPage) => {
+  if (newPage < 1) return
+  currentPage.value = newPage
+  fetchTestRuns()
+}
+
 const fetchTestRuns = async () => {
   try {
-    const runs = await assureApi.listTestRuns(projectId.value)
+    const runs = await assureApi.listTestRuns(projectId.value, currentPage.value, itemsPerPage.value)
+    // Check if we received full page, implying more results might exist
+    // Note: To do this accurately, we ideally need total count or fetch limit+1
+    // For now, assume if we got 'itemsPerPage' items, there might be more.
+    hasMoreRuns.value = runs && runs.length === itemsPerPage.value
+    
     testRuns.value = (Array.isArray(runs) ? runs : []).sort((a, b) => {
       const aRunning = a.status === 'running' ? 1 : 0
       const bRunning = b.status === 'running' ? 1 : 0
@@ -829,6 +1067,40 @@ const fetchTestRuns = async () => {
       const timeB = new Date(b.completed_at || b.started_at || 0).getTime()
       return timeB - timeA
     })
+
+    // Check for any currently running test and restore UI state
+    const activeRun = testRuns.value.find(r => r.status === 'running')
+    if (activeRun && !activeRunId.value) {
+      console.log('Restoring active test run state:', activeRun.id)
+      activeRunId.value = activeRun.id
+      
+      // Restore execution mode state
+      if (activeRun.execution_mode === 'autonomous') {
+        executingAutonomous.value = activeRun.test_case_id
+        isThinking.value = true
+        latestReasoning.value = 'Resuming session surveillance...'
+      } else {
+        executingTestCase.value = activeRun.test_case_id
+      }
+
+      // Restore browser session placeholder (assumed local for now if not present)
+      if (!browserSession.value) {
+        browserSession.value = { 
+          is_local: true, 
+          status: 'running',
+          id: activeRun.session_id 
+        }
+      }
+
+      // Restore timer
+      if (activeRun.started_at) {
+        executionStartTime.value = new Date(activeRun.started_at).getTime()
+        startElapsedTimer()
+      }
+
+      // Resume polling
+      startRunPolling(activeRun.id)
+    }
   } catch (error) {
     console.error('Failed to fetch test runs:', error)
   }
@@ -955,7 +1227,13 @@ const executeAutonomous = async (testCase) => {
   executingAutonomous.value = testCase.id
   isThinking.value = true
   latestReasoning.value = 'Starting AI agent...'
+  liveRunSteps.value = []
+  expandedStepIndex.value = null
   browserSession.value = { is_local: browserType.value === 'local', status: 'running' }
+  startElapsedTimer()
+
+  // Create AbortController so Stop button can cancel this request
+  autonomousAbortController = new AbortController()
 
   try {
     const result = await assureApi.executeAutonomous({
@@ -965,25 +1243,150 @@ const executeAutonomous = async (testCase) => {
       project_id: projectId.value,
       test_case_id: testCase.id,
       browser_type: browserType.value,
-    })
+    }, { signal: autonomousAbortController.signal })
 
     if (result?.browser_session) {
       browserSession.value = { ...result.browser_session, is_local: !result.browser_session.stream_url }
+    }
+
+    // Start polling for live run updates immediately
+    // The backend now returns right away, so polling drives live step updates
+    if (result?.test_run?.id) {
+      activeRunId.value = result.test_run.id
+      startRunPolling(result.test_run.id)
+    }
+
+    if (result?.test_run?.results?.steps) {
+      liveRunSteps.value = result.test_run.results.steps
     }
 
     if (result?.test_run?.results?.summary) {
       latestReasoning.value = result.test_run.results.summary
     }
 
-    await fetchTestRuns()
-    if (expandedSuite.value) await fetchTestCases(expandedSuite.value)
   } catch (error) {
-    console.error('Failed to execute autonomous:', error)
-    alert('Failed to execute autonomous agent: ' + error.message)
-  } finally {
+    if (error.name !== 'AbortError' && !error.message.includes('aborted')) {
+      console.error('Failed to execute autonomous:', error)
+      if (executingAutonomous.value) {
+        alert('Failed to execute autonomous agent: ' + error.message)
+      }
+    }
+    // Only clean up UI state on error/abort since polling handles normal completion
+    stopPolling()
+    autonomousAbortController = null
     executingAutonomous.value = null
     isThinking.value = false
+    
+    // Delay fetch to allow backend DB update to propagate
+    setTimeout(() => {
+      fetchTestRuns()
+    }, 1000)
   }
+}
+
+// Live run polling
+const startRunPolling = (runId) => {
+  stopPolling()
+  pollTimer = setInterval(async () => {
+    try {
+      const run = await assureApi.getTestRun(runId)
+      if (run?.results?.steps) {
+        liveRunSteps.value = run.results.steps
+        // Update AI reasoning from the latest step's reasoning field
+        const steps = run.results.steps
+        if (steps.length > 0) {
+          const latestStep = steps[steps.length - 1]
+          if (latestStep.reasoning) {
+            latestReasoning.value = latestStep.reasoning
+          } else if (latestStep.description) {
+            latestReasoning.value = latestStep.description
+          }
+        }
+      }
+      if (run?.results?.summary) {
+        latestReasoning.value = run.results.summary
+      }
+      // Stop polling if run is complete
+      if (run?.status === 'passed' || run?.status === 'failed' || run?.status === 'cancelled') {
+        stopPolling()
+        autonomousAbortController = null
+        executingAutonomous.value = null
+        executingTestCase.value = null
+        isThinking.value = false
+        await fetchTestRuns()
+        if (expandedSuite.value) await fetchTestCases(expandedSuite.value)
+      }
+    } catch (e) {
+      console.error('Poll error:', e)
+    }
+  }, 2000)
+}
+
+const stopPolling = () => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+  if (elapsedTimer) {
+    clearInterval(elapsedTimer)
+    elapsedTimer = null
+  }
+  activeRunId.value = null
+}
+
+const startElapsedTimer = () => {
+  executionStartTime.value = Date.now()
+  elapsedTime.value = '0:00'
+  if (elapsedTimer) clearInterval(elapsedTimer)
+  elapsedTimer = setInterval(() => {
+    const diff = Math.floor((Date.now() - executionStartTime.value) / 1000)
+    const mins = Math.floor(diff / 60)
+    const secs = diff % 60
+    elapsedTime.value = `${mins}:${secs.toString().padStart(2, '0')}`
+  }, 1000)
+}
+
+const stopExecution = async () => {
+  // 1. Abort the in-flight executeAutonomous fetch request
+  //    This cancels the Go context on the backend, which triggers ChromeCancel()
+  if (autonomousAbortController) {
+    autonomousAbortController.abort()
+    autonomousAbortController = null
+  }
+
+  // 2. Stop via API if we have an active run
+  if (activeRunId.value) {
+    try {
+      await assureApi.stopTestRun(activeRunId.value)
+    } catch (e) {
+      console.error('Failed to stop test run:', e)
+    }
+  }
+
+  // 3. Stop browser session if we have a session ID
+  if (browserSession.value?.id) {
+    try {
+      await assureApi.stopBrowserSession(browserSession.value.id)
+    } catch (e) {
+      console.error('Failed to stop browser session:', e)
+    }
+  }
+
+  // 4. Also call the generic stop endpoint as a fallback
+  try {
+    await assureApi.post('/browser-session/stop', {})
+  } catch (e) {
+    // Ignore - this is a best-effort fallback
+  }
+
+  stopPolling()
+  browserSession.value = null
+  executingTestCase.value = null
+  executingAutonomous.value = null
+  isThinking.value = false
+  latestReasoning.value = ''
+  liveRunSteps.value = []
+  await fetchTestRuns()
 }
 
 const analyzeApp = async () => {
@@ -1049,31 +1452,55 @@ const exportSuite = async (suiteId) => {
   }
 }
 
-const deleteTestSuite = async (suite) => {
-  if (!confirm(`Delete "${suite.name}"? This will also delete all test cases.`)) return
-  try {
-    await assureApi.deleteTestSuite(suite.id)
-    suites.value = suites.value.filter(s => s.id !== suite.id)
-    if (expandedSuite.value === suite.id) {
-      expandedSuite.value = null
-      testCases.value = []
+const deleteTestSuite = (suite) => {
+  confirmationConfig.value = {
+    title: 'Delete Test Suite',
+    message: `Are you sure you want to delete "${suite.name}"? This action cannot be undone and will delete all test cases in this suite.`,
+    confirmText: 'Delete Suite',
+    type: 'danger',
+    loading: false,
+    action: async () => {
+      try {
+        confirmationConfig.value.loading = true
+        await assureApi.deleteTestSuite(suite.id)
+        suites.value = suites.value.filter(s => s.id !== suite.id)
+        if (expandedSuite.value === suite.id) {
+          expandedSuite.value = null
+          testCases.value = []
+        }
+        closeConfirmationModal()
+      } catch (error) {
+        console.error('Failed to delete suite:', error)
+        alert('Failed to delete suite: ' + error.message) // Keep alert for error for now
+        confirmationConfig.value.loading = false
+      }
     }
-  } catch (error) {
-    console.error('Failed to delete suite:', error)
-    alert('Failed to delete suite: ' + error.message)
   }
+  showConfirmationModal.value = true
 }
 
-const deleteTestCase = async (testCase) => {
-  if (!confirm(`Delete "${testCase.name}"?`)) return
-  try {
-    await assureApi.deleteTestCase(testCase.id)
-    testCases.value = testCases.value.filter(tc => tc.id !== testCase.id)
-    await fetchSuites()
-  } catch (error) {
-    console.error('Failed to delete test case:', error)
-    alert('Failed to delete test case: ' + error.message)
+const deleteTestCase = (testCase) => {
+  confirmationConfig.value = {
+    title: 'Delete Test Case',
+    message: `Are you sure you want to delete "${testCase.name}"? This action cannot be undone.`,
+    confirmText: 'Delete',
+    type: 'danger',
+    loading: false,
+    action: async () => {
+      try {
+        confirmationConfig.value.loading = true
+        await assureApi.deleteTestCase(testCase.id)
+        testCases.value = testCases.value.filter(tc => tc.id !== testCase.id)
+        await fetchSuites()
+        closeConfirmationModal()
+      } catch (error) {
+        console.error('Failed to delete test case:', error)
+        alert('Failed to delete test case: ' + error.message)
+        confirmationConfig.value.loading = false
+      }
+    }
   }
+  showConfirmationModal.value = true
 }
 
 const viewTestCode = (testCase) => {
@@ -1086,26 +1513,49 @@ const copyCode = () => {
 }
 
 const stopBrowserSession = async () => {
-  if (browserSession.value?.id) {
-    try {
-      await assureApi.stopBrowserSession(browserSession.value.id)
-    } catch (e) {
-      console.error('Failed to stop session:', e)
-    }
-  }
-  browserSession.value = null
-  executingTestCase.value = null
-  executingAutonomous.value = null
+  await stopExecution()
 }
 
-const clearProjectHistory = async () => {
-  if (!confirm('Clear all test run history for this project?')) return
-  try {
-    await assureApi.deleteProjectTestRuns(projectId.value)
-    testRuns.value = []
-  } catch (error) {
-    console.error('Failed to clear history:', error)
-    alert('Failed to clear history: ' + error.message)
+const clearProjectHistory = () => {
+  confirmationConfig.value = {
+    title: 'Clear History',
+    message: 'Are you sure you want to clear all test run history for this project? This action cannot be undone.',
+    confirmText: 'Clear History',
+    type: 'danger',
+    loading: false,
+    action: async () => {
+      try {
+        confirmationConfig.value.loading = true
+        await assureApi.deleteProjectTestRuns(projectId.value)
+        testRuns.value = []
+        closeConfirmationModal()
+      } catch (error) {
+        console.error('Failed to clear history:', error)
+        alert('Failed to clear history: ' + error.message)
+        confirmationConfig.value.loading = false
+      }
+    }
+  }
+  showConfirmationModal.value = true
+}
+
+const closeConfirmationModal = () => {
+  showConfirmationModal.value = false
+  setTimeout(() => {
+    confirmationConfig.value = {
+      title: '',
+      message: '',
+      confirmText: 'Confirm',
+      type: 'danger',
+      loading: false,
+      action: null
+    }
+  }, 300)
+}
+
+const handleConfirmation = () => {
+  if (confirmationConfig.value.action) {
+    confirmationConfig.value.action()
   }
 }
 
@@ -1113,6 +1563,39 @@ const clearProjectHistory = async () => {
 const getPriorityVariant = (priority) => {
   const variants = { critical: 'danger', high: 'warning', medium: 'primary', low: 'secondary' }
   return variants[priority] || 'secondary'
+}
+
+// Format step action into human-readable description
+// e.g. Click "Submit Button", Type "user@gmail.com" into "Email Input"
+const formatStepAction = (step) => {
+  const action = step.action || step.type || ''
+  const target = step.target || ''
+  const value = step.value || ''
+  const desc = step.description || ''
+
+  // If we have a pre-formatted description from the AI, prefer it
+  if (desc && desc !== '-') return desc
+
+  switch (action.toLowerCase()) {
+    case 'click':
+      return target ? `Click "${target}"` : 'Click element'
+    case 'type':
+    case 'fill':
+      if (target && value) return `Type "${value}" into "${target}"`
+      if (value) return `Type "${value}"`
+      if (target) return `Type into "${target}"`
+      return 'Type text'
+    case 'navigate':
+      return target ? `Navigate to "${target}"` : 'Navigate'
+    case 'scroll':
+      return target ? `Scroll to "${target}"` : 'Scroll down'
+    case 'wait':
+      return target ? `Wait for "${target}"` : 'Wait'
+    case 'done':
+      return target || 'Test completed'
+    default:
+      return target || desc || action || '—'
+  }
 }
 
 const getRunStats = (run) => {
@@ -1146,5 +1629,9 @@ onMounted(async () => {
   loading.value = true
   await Promise.all([fetchProject(), fetchSuites(), fetchTestRuns()])
   loading.value = false
+})
+
+onUnmounted(() => {
+  stopPolling()
 })
 </script>

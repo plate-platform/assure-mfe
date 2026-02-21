@@ -45,10 +45,10 @@ router.beforeEach((to, from) => {
 // Update document title on route change
 router.afterEach((to) => {
   console.log('[Assure Router] Route changed to:', to.fullPath)
-  document.title = to.meta.title 
-    ? `${to.meta.title} - Assure` 
+  document.title = to.meta.title
+    ? `${to.meta.title} - Assure`
     : 'Assure Management'
-  
+
   // When embedded in shell, notify parent of route changes so browser URL updates
   if (isEmbedded && window.parent !== window) {
     const fullPath = base + to.fullPath
