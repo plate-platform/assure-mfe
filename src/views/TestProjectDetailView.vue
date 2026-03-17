@@ -353,29 +353,14 @@
                     </div>
 
                     <!-- Expanded Steps View -->
-                    <div v-if="expandedTestCase === testCase.id && testCase.steps?.length > 0" class="px-3 pb-3 border-t border-slate-100 dark:border-slate-700">
-                      <div class="mt-3 space-y-2">
-                        <div
-                          v-for="(step, idx) in testCase.steps"
-                          :key="step.id || idx"
-                          class="flex items-start gap-3 p-2 rounded-lg bg-slate-50/50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700"
-                        >
-                          <div class="flex-shrink-0 w-6 h-6 rounded-md bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold text-xs flex items-center justify-center">
-                            {{ idx + 1 }}
-                          </div>
-                          <div class="flex-1 min-w-0">
-                            <p class="text-sm font-medium text-slate-900 dark:text-white">{{ step.description || step.action || 'Step ' + (idx + 1) }}</p>
-                            <div class="flex flex-wrap items-center gap-2 mt-1">
-                              <span v-if="step.type" class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-mono font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 uppercase">
-                                {{ step.type }}
-                              </span>
-                              <span v-if="step.selector" class="inline-flex items-center gap-1 text-xs text-slate-500 font-mono truncate max-w-[200px]" :title="step.selector">
-                                <CursorArrowRaysIcon class="h-3 w-3 flex-shrink-0" />
-                                {{ step.selector }}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
+                    <div v-if="expandedTestCase === testCase.id" class="px-3 pb-3 border-t border-slate-100 dark:border-slate-700">
+                      <div class="mt-3">
+                        <StepEditor
+                          :test-case="testCase"
+                          :steps="testCase.steps || []"
+                          :browser-type="browserType"
+                          @steps-updated="(newSteps) => onStepsUpdated(testCase, newSteps)"
+                        />
                       </div>
                     </div>
                   </li>
@@ -643,6 +628,10 @@
                       <ClockIcon class="h-3 w-3 inline mr-0.5" />
                       {{ (run.duration_ms / 1000).toFixed(1) }}s
                     </span>
+                    <span v-if="run.started_at" class="text-xs text-slate-500">
+                      <ClockIcon class="h-3 w-3 inline mr-0.5" />
+                      Started {{ formatDateTime(run.started_at) }}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -655,7 +644,23 @@
 
             <!-- Expanded Run Details -->
             <div v-if="expandedRun === run.id" class="mt-4 pl-14">
-              <div v-if="run.results?.steps && run.results.steps.length > 0" class="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+              <!-- Failure Reason & Screenshot -->
+              <div v-if="run.status === 'failed' && (run.error_message || run.results?.failure_reason)" class="mb-4 border border-red-200 dark:border-red-800 rounded-lg overflow-hidden bg-red-50 dark:bg-red-900/15">
+                <div class="px-4 py-3 border-b border-red-200 dark:border-red-800">
+                  <p class="text-sm font-semibold text-red-700 dark:text-red-400">Failure Reason</p>
+                  <p class="text-sm text-red-600 dark:text-red-300 mt-1">{{ run.error_message || run.results?.failure_reason }}</p>
+                </div>
+                <div v-if="run.results?.failure_screenshot" class="px-4 py-3">
+                  <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-2 uppercase tracking-wide">Failure Screenshot</p>
+                  <img :src="run.results.failure_screenshot" alt="Failure screenshot" class="max-w-full h-auto rounded-md border border-red-200 dark:border-red-800 shadow-sm max-h-96" />
+                </div>
+              </div>
+
+              <div v-if="loadingRunDetails === run.id" class="flex items-center gap-2 py-4 text-sm text-slate-500">
+                <ArrowPathIcon class="h-4 w-4 animate-spin" />
+                Loading run details...
+              </div>
+              <div v-else-if="run.results?.steps && run.results.steps.length > 0" class="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
                 <table class="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
                   <thead class="bg-slate-50 dark:bg-slate-800">
                     <tr>
@@ -666,14 +671,35 @@
                     </tr>
                   </thead>
                   <tbody class="bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-700">
-                    <tr v-for="(step, index) in run.results.steps" :key="index" class="text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                      <td class="px-4 py-2 text-slate-500 w-12 text-center">{{ index + 1 }}</td>
-                      <td class="px-4 py-2 font-mono text-xs text-purple-600 dark:text-purple-400">{{ step.action || step.type }}</td>
-                      <td class="px-4 py-2 text-slate-700 dark:text-slate-300">{{ step.description || '-' }}</td>
-                      <td class="px-4 py-2">
-                        <StatusBadge :status="step.status || 'pending'" :show-dot="false" />
-                      </td>
-                    </tr>
+                    <template v-for="(step, index) in run.results.steps" :key="index">
+                      <tr class="text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td class="px-4 py-2 text-slate-500 w-12 text-center">{{ index + 1 }}</td>
+                        <td class="px-4 py-2 font-mono text-xs text-purple-600 dark:text-purple-400">{{ step.action || step.type }}</td>
+                        <td class="px-4 py-2 text-slate-700 dark:text-slate-300">
+                          {{ step.description || '-' }}
+                          <button v-if="step.status === 'failed' && (step.error || step.screenshot)" @click="expandedRunStepKey = expandedRunStepKey === `${run.id}-${index}` ? null : `${run.id}-${index}`" class="ml-1 text-xs text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 underline decoration-dotted cursor-pointer transition-colors">
+                            {{ expandedRunStepKey === `${run.id}-${index}` ? 'Hide Details' : 'View Details' }}
+                          </button>
+                        </td>
+                        <td class="px-4 py-2">
+                          <StatusBadge :status="step.status || 'pending'" :show-dot="false" />
+                        </td>
+                      </tr>
+                      <tr v-if="step.status === 'failed' && expandedRunStepKey === `${run.id}-${index}`">
+                        <td colspan="4" class="px-4 py-3 bg-red-50 dark:bg-red-900/15 border-l-4 border-red-400 dark:border-red-600">
+                          <div class="space-y-3">
+                            <div v-if="step.error">
+                              <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 uppercase tracking-wide">Error Trace</p>
+                              <pre class="text-xs text-red-600 dark:text-red-300 bg-red-100 dark:bg-red-900/30 p-2.5 rounded-md overflow-x-auto font-mono whitespace-pre-wrap border border-red-200 dark:border-red-800">{{ step.error }}</pre>
+                            </div>
+                            <div v-if="step.screenshot">
+                              <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 uppercase tracking-wide">Failure Screenshot</p>
+                              <img :src="step.screenshot" alt="Failure screenshot" class="max-w-full h-auto rounded-md border border-red-200 dark:border-red-800 shadow-sm max-h-80" />
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    </template>
                   </tbody>
                 </table>
               </div>
@@ -935,6 +961,7 @@ import {
   ExclamationTriangleIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, EmptyState, LoadingSpinner, ConfirmationModal } from '@/components/common'
+import StepEditor from '@/components/StepEditor.vue'
 import { assureApi } from '@/services/assureApi'
 import { usePermissions } from '@/composables/usePermissions'
 
@@ -970,6 +997,7 @@ const confirmationConfig = ref({
 const expandedSuite = ref(null)
 const expandedTestCase = ref(null)
 const expandedRun = ref(null)
+const expandedRunStepKey = ref(null)
 const selectedTestCase = ref(null)
 
 // Pagination
@@ -998,6 +1026,7 @@ const elapsedTime = ref('0:00')
 let pollTimer = null
 let elapsedTimer = null
 let autonomousAbortController = null
+let sseEventSource = null  // SSE connection for real-time updates
 
 // Forms
 const newSuite = ref({ name: '', description: '', status: 'draft' })
@@ -1121,8 +1150,33 @@ const toggleTestCaseExpand = (testCase) => {
   expandedTestCase.value = expandedTestCase.value === testCase.id ? null : testCase.id
 }
 
-const toggleRun = (runId) => {
-  expandedRun.value = expandedRun.value === runId ? null : runId
+const onStepsUpdated = (testCase, newSteps) => {
+  testCase.steps = newSteps
+}
+
+const loadingRunDetails = ref(null)
+const toggleRun = async (runId) => {
+  if (expandedRun.value === runId) {
+    expandedRun.value = null
+    return
+  }
+  expandedRun.value = runId
+  // Lazy-load full run details (results/steps) since list query excludes heavy columns
+  const run = testRuns.value.find(r => r.id === runId)
+  if (run && !run.results) {
+    loadingRunDetails.value = runId
+    try {
+      const fullRun = await assureApi.getTestRun(runId)
+      if (fullRun) {
+        // Merge full details into the existing run object
+        Object.assign(run, fullRun)
+      }
+    } catch (e) {
+      console.error('Failed to load run details:', e)
+    } finally {
+      loadingRunDetails.value = null
+    }
+  }
 }
 
 const createSuite = async () => {
@@ -1284,15 +1338,72 @@ const executeAutonomous = async (testCase) => {
   }
 }
 
-// Live run polling
+// Live run updates — SSE (primary) + Polling (fallback)
+const MAX_POLL_DURATION_MS = 20 * 60 * 1000 // 20 minutes max polling
+let pollStartTime = null
+
+// Handler for SSE-driven or poll-driven run completion
+const handleRunComplete = async (finalStatus) => {
+  console.log(`Run complete via SSE/poll: status=${finalStatus}`)
+  stopPolling()
+  autonomousAbortController = null
+  executingAutonomous.value = null
+  executingTestCase.value = null
+  isThinking.value = false
+  await fetchTestRuns()
+  if (expandedSuite.value) await fetchTestCases(expandedSuite.value)
+}
+
 const startRunPolling = (runId) => {
   stopPolling()
+  pollStartTime = Date.now()
+
+  // 1. Start SSE connection for instant push updates
+  try {
+    sseEventSource = assureApi.subscribeToRunEvents(runId, {
+      onStep: (data) => {
+        // SSE step update — data is already parsed JSON: {step, total_steps, passed_steps, ...}
+        if (data.step) {
+          const step = data.step
+          // Append to liveRunSteps if not already present
+          const existingIdx = liveRunSteps.value.findIndex(s => s.step_number === step.step_number)
+          if (existingIdx >= 0) {
+            liveRunSteps.value[existingIdx] = step
+          } else {
+            liveRunSteps.value.push(step)
+          }
+          // Update reasoning
+          if (step.reasoning) {
+            latestReasoning.value = step.reasoning
+          } else if (step.description) {
+            latestReasoning.value = step.description
+          }
+        }
+      },
+      onComplete: (data) => handleRunComplete(data.status || 'passed'),
+      onFailed: (data) => handleRunComplete(data.status || 'failed'),
+      onCancelled: (data) => handleRunComplete(data.status || 'cancelled'),
+      onError: () => {
+        // SSE failed — polling will continue as fallback
+        console.warn('SSE error — relying on polling fallback')
+      }
+    })
+  } catch (e) {
+    console.warn('SSE setup failed, using polling only:', e)
+  }
+
+  // 2. Keep polling as fallback (reduced frequency since SSE handles real-time)
   pollTimer = setInterval(async () => {
+    // Safety: stop polling if we've been at it too long
+    if (Date.now() - pollStartTime > MAX_POLL_DURATION_MS) {
+      console.warn('Polling timed out after 20 minutes for run', runId)
+      await handleRunComplete('cancelled')
+      return
+    }
     try {
       const run = await assureApi.getTestRun(runId)
       if (run?.results?.steps) {
         liveRunSteps.value = run.results.steps
-        // Update AI reasoning from the latest step's reasoning field
         const steps = run.results.steps
         if (steps.length > 0) {
           const latestStep = steps[steps.length - 1]
@@ -1308,21 +1419,19 @@ const startRunPolling = (runId) => {
       }
       // Stop polling if run is complete
       if (run?.status === 'passed' || run?.status === 'failed' || run?.status === 'cancelled') {
-        stopPolling()
-        autonomousAbortController = null
-        executingAutonomous.value = null
-        executingTestCase.value = null
-        isThinking.value = false
-        await fetchTestRuns()
-        if (expandedSuite.value) await fetchTestCases(expandedSuite.value)
+        await handleRunComplete(run.status)
       }
     } catch (e) {
       console.error('Poll error:', e)
     }
-  }, 2000)
+  }, 3000) // 3s interval (reduced from 2s since SSE handles real-time)
 }
 
 const stopPolling = () => {
+  if (sseEventSource) {
+    sseEventSource.close()
+    sseEventSource = null
+  }
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
@@ -1387,6 +1496,11 @@ const stopExecution = async () => {
   latestReasoning.value = ''
   liveRunSteps.value = []
   await fetchTestRuns()
+
+  // Schedule delayed re-fetches to catch stale run auto-recovery from backend
+  // The GET handler will auto-fix any "running" run that has no active goroutine
+  setTimeout(() => fetchTestRuns(), 3000)
+  setTimeout(() => fetchTestRuns(), 8000)
 }
 
 const analyzeApp = async () => {
@@ -1607,6 +1721,15 @@ const getRunStats = (run) => {
     }
   }
   return { passed: run.passed_tests || 0, failed: run.failed_tests || 0 }
+}
+
+const formatDateTime = (dateString) => {
+  if (!dateString) return ''
+  const date = new Date(dateString)
+  return date.toLocaleString(undefined, {
+    month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  })
 }
 
 const formatRelativeTime = (dateString) => {

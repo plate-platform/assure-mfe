@@ -1,0 +1,584 @@
+<template>
+  <div class="space-y-3">
+    <!-- Toolbar -->
+    <div class="flex items-center justify-between bg-slate-100 dark:bg-slate-800 rounded-lg px-3 py-2">
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Steps Editor</span>
+        <span class="text-xs text-slate-400">({{ localSteps.length }} steps)</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button
+          @click="replayAll"
+          :disabled="replaying || localSteps.length === 0"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Replay all steps"
+        >
+          <PlayIcon class="h-3.5 w-3.5" />
+          Replay All
+        </button>
+        <button
+          @click="openInsertModal(-1)"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-900/40 dark:text-purple-300 dark:hover:bg-purple-900/60 transition-colors"
+          title="Add new step"
+        >
+          <PlusIcon class="h-3.5 w-3.5" />
+          Add Step
+        </button>
+        <button
+          @click="recording ? stopRecording() : openRecordModal()"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors"
+          :class="recording
+            ? 'bg-red-600 text-white hover:bg-red-700 animate-pulse'
+            : 'bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60'"
+          title="Record a step by interacting with the browser"
+        >
+          <template v-if="recording">
+            <span class="w-2 h-2 bg-white rounded-full"></span>
+            Stop Recording
+          </template>
+          <template v-else>
+            <VideoCameraIcon class="h-3.5 w-3.5" />
+            Record
+          </template>
+        </button>
+      </div>
+    </div>
+
+    <!-- Replay Progress -->
+    <div v-if="replaying" class="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg px-4 py-3">
+      <div class="flex items-center gap-3">
+        <ArrowPathIcon class="h-4 w-4 text-blue-600 animate-spin" />
+        <div class="flex-1">
+          <p class="text-sm font-medium text-blue-700 dark:text-blue-300">Replaying steps {{ replayFromStep + 1 }}–{{ replayToStep + 1 }}...</p>
+          <div class="mt-1 h-1.5 bg-blue-200 dark:bg-blue-800 rounded-full overflow-hidden">
+            <div class="h-full bg-blue-600 rounded-full transition-all" :style="{ width: replayProgress + '%' }"></div>
+          </div>
+        </div>
+        <button @click="replaying = false" class="text-xs text-blue-600 hover:text-blue-800">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Recording Live Panel -->
+    <div v-if="recording" class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg px-4 py-3 space-y-3">
+      <div class="flex items-center gap-3">
+        <span class="w-3 h-3 bg-red-500 rounded-full animate-pulse"></span>
+        <div class="flex-1">
+          <p class="text-sm font-medium text-red-700 dark:text-red-300">Recording — interact with the browser, then click "Stop Recording"</p>
+          <p class="text-xs text-red-500 dark:text-red-400 mt-0.5">{{ recordedActions.length }} action{{ recordedActions.length !== 1 ? 's' : '' }} captured</p>
+        </div>
+      </div>
+      <!-- Live captured actions preview -->
+      <div v-if="recordedActions.length > 0" class="max-h-40 overflow-y-auto space-y-1">
+        <div
+          v-for="(act, i) in recordedActions"
+          :key="i"
+          class="flex items-center gap-2 px-2 py-1 bg-white dark:bg-slate-800 rounded text-xs border border-red-100 dark:border-red-900/40"
+        >
+          <span :class="[
+            'inline-flex items-center px-1.5 py-0.5 rounded font-bold uppercase tracking-wide',
+            actionBadgeClass(act.action)
+          ]">{{ act.action }}</span>
+          <span class="text-slate-700 dark:text-slate-300 truncate">{{ act.description || act.selector }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Steps List -->
+    <div class="space-y-1.5">
+      <div
+        v-for="(step, idx) in localSteps"
+        :key="step._key || idx"
+        :class="[
+          'group relative flex items-start gap-2.5 p-3 rounded-lg border transition-all',
+          editingStep === idx
+            ? 'border-purple-300 dark:border-purple-700 bg-purple-50/50 dark:bg-purple-900/20 ring-1 ring-purple-200 dark:ring-purple-800'
+            : replayingStepIdx === idx
+            ? 'border-blue-300 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-900/20'
+            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 hover:border-slate-300 dark:hover:border-slate-600'
+        ]"
+      >
+        <!-- Step Number -->
+        <div class="flex-shrink-0 w-7 h-7 rounded-md bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold text-xs flex items-center justify-center mt-0.5">
+          {{ idx + 1 }}
+        </div>
+
+        <!-- Step Content -->
+        <div class="flex-1 min-w-0">
+          <!-- View Mode -->
+          <template v-if="editingStep !== idx">
+            <p class="text-sm font-medium text-slate-900 dark:text-white">{{ step.description || step.action || 'Step ' + (idx + 1) }}</p>
+            <div class="flex flex-wrap items-center gap-2 mt-1">
+              <span :class="[
+                'inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
+                actionBadgeClass(step.action || step.type)
+              ]">{{ step.action || step.type || '—' }}</span>
+              <span v-if="step.selector" class="inline-flex items-center gap-1 text-xs text-slate-500 font-mono truncate max-w-[280px] cursor-pointer hover:text-purple-600" :title="step.selector" @click="startEditStep(idx)">
+                <CursorArrowRaysIcon class="h-3 w-3 flex-shrink-0" />
+                {{ step.selector }}
+              </span>
+              <span v-if="step.value" class="text-xs text-slate-400 truncate max-w-[200px]" :title="step.value">
+                = "{{ step.value }}"
+              </span>
+            </div>
+          </template>
+
+          <!-- Edit Mode -->
+          <template v-else>
+            <div class="space-y-2">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Action</label>
+                  <select v-model="editForm.action" class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent">
+                    <option value="click">click</option>
+                    <option value="type">type</option>
+                    <option value="navigate">navigate</option>
+                    <option value="scroll">scroll</option>
+                    <option value="wait">wait</option>
+                    <option value="select">select</option>
+                    <option value="assert">assert</option>
+                    <option value="press_key">press_key</option>
+                    <option value="hover">hover</option>
+                    <option value="screenshot">screenshot</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Value</label>
+                  <input v-model="editForm.value" type="text" placeholder="Value (URL, text, wait ms...)" class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">Selector</label>
+                <input v-model="editForm.selector" type="text" placeholder="CSS selector or XPath" class="w-full text-sm font-mono border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">Description</label>
+                <input v-model="editForm.description" type="text" placeholder="Human-readable description" class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent" />
+              </div>
+              <div class="flex items-center gap-2 pt-1">
+                <button @click="saveEditStep" class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md bg-purple-600 text-white hover:bg-purple-700 transition-colors">
+                  <CheckIcon class="h-3.5 w-3.5" />
+                  Save
+                </button>
+                <button @click="cancelEdit" class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-600 dark:text-slate-200 dark:hover:bg-slate-500 transition-colors">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- Action Buttons (visible on hover or when not editing) -->
+        <div v-if="editingStep !== idx" class="flex-shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button @click="startEditStep(idx)" class="p-1.5 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40 text-slate-400 hover:text-blue-600 transition-colors" title="Edit step">
+            <PencilSquareIcon class="h-3.5 w-3.5" />
+          </button>
+          <button @click="deleteStep(idx)" class="p-1.5 rounded-md hover:bg-red-100 dark:hover:bg-red-900/40 text-slate-400 hover:text-red-600 transition-colors" title="Delete step">
+            <TrashIcon class="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Empty State -->
+    <div v-if="localSteps.length === 0" class="text-center py-8 text-sm text-slate-500">
+      <p>No steps yet. Click "Add Step" or "Record" to get started.</p>
+    </div>
+
+    <!-- Insert Step Modal -->
+    <TransitionRoot appear :show="showInsertModal" as="template">
+      <Dialog as="div" class="relative z-50" @close="showInsertModal = false">
+        <TransitionChild
+          enter="ease-out duration-200" enter-from="opacity-0" enter-to="opacity-100"
+          leave="ease-in duration-150" leave-from="opacity-100" leave-to="opacity-0"
+        >
+          <div class="fixed inset-0 bg-black/30 backdrop-blur-sm" />
+        </TransitionChild>
+        <div class="fixed inset-0 flex items-center justify-center p-4">
+          <TransitionChild
+            enter="ease-out duration-200" enter-from="opacity-0 scale-95" enter-to="opacity-100 scale-100"
+            leave="ease-in duration-150" leave-from="opacity-100 scale-100" leave-to="opacity-0 scale-95"
+          >
+            <DialogPanel class="w-full max-w-md bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700">
+              <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-700">
+                <DialogTitle class="text-base font-semibold text-slate-900 dark:text-white">
+                  {{ insertAfterIdx === -1 ? 'Add Step at Beginning' : `Insert Step After Step ${insertAfterIdx + 1}` }}
+                </DialogTitle>
+              </div>
+              <div class="px-5 py-4 space-y-3">
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-medium text-slate-500 mb-1">Action *</label>
+                    <select v-model="insertForm.action" class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500">
+                      <option value="click">click</option>
+                      <option value="type">type</option>
+                      <option value="navigate">navigate</option>
+                      <option value="scroll">scroll</option>
+                      <option value="wait">wait</option>
+                      <option value="select">select</option>
+                      <option value="assert">assert</option>
+                      <option value="press_key">press_key</option>
+                      <option value="hover">hover</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-500 mb-1">Value</label>
+                    <input v-model="insertForm.value" type="text" placeholder="URL, text, ms..." class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Selector</label>
+                  <input v-model="insertForm.selector" type="text" placeholder="CSS selector or XPath" class="w-full text-sm font-mono border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Description *</label>
+                  <input v-model="insertForm.description" type="text" placeholder="e.g. Click the login button" class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500" />
+                </div>
+              </div>
+              <div class="px-5 py-3 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-2">
+                <button @click="showInsertModal = false" class="px-3 py-1.5 text-sm font-medium rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 transition-colors">
+                  Cancel
+                </button>
+                <button @click="confirmInsert" :disabled="!insertForm.action || !insertForm.description" class="px-3 py-1.5 text-sm font-medium rounded-md bg-purple-600 text-white hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                  Insert Step
+                </button>
+              </div>
+            </DialogPanel>
+          </TransitionChild>
+        </div>
+      </Dialog>
+    </TransitionRoot>
+
+    <!-- Record URL Modal -->
+    <TransitionRoot appear :show="showRecordModal" as="template">
+      <Dialog as="div" class="relative z-50" @close="showRecordModal = false">
+        <TransitionChild
+          enter="ease-out duration-200" enter-from="opacity-0" enter-to="opacity-100"
+          leave="ease-in duration-150" leave-from="opacity-100" leave-to="opacity-0"
+        >
+          <div class="fixed inset-0 bg-black/30 backdrop-blur-sm" />
+        </TransitionChild>
+        <div class="fixed inset-0 flex items-center justify-center p-4">
+          <TransitionChild
+            enter="ease-out duration-200" enter-from="opacity-0 scale-95" enter-to="opacity-100 scale-100"
+            leave="ease-in duration-150" leave-from="opacity-100 scale-100" leave-to="opacity-0 scale-95"
+          >
+            <DialogPanel class="w-full max-w-md bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700">
+              <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-700">
+                <DialogTitle class="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <VideoCameraIcon class="h-5 w-5 text-red-500" />
+                  Record Browser Actions
+                </DialogTitle>
+              </div>
+              <div class="px-5 py-4 space-y-3">
+                <p class="text-sm text-slate-600 dark:text-slate-400">A Chrome browser will open. Perform your actions and captured clicks, typing, and navigation will appear as test steps.</p>
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Starting URL *</label>
+                  <input
+                    v-model="recordUrl"
+                    type="url"
+                    placeholder="https://example.com"
+                    class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                    @keyup.enter="startRecording"
+                  />
+                </div>
+              </div>
+              <div class="px-5 py-3 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-2">
+                <button @click="showRecordModal = false" class="px-3 py-1.5 text-sm font-medium rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 transition-colors">
+                  Cancel
+                </button>
+                <button @click="startRecording" :disabled="!recordUrl" class="px-3 py-1.5 text-sm font-medium rounded-md bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5">
+                  <VideoCameraIcon class="h-4 w-4" />
+                  Start Recording
+                </button>
+              </div>
+            </DialogPanel>
+          </TransitionChild>
+        </div>
+      </Dialog>
+    </TransitionRoot>
+
+    <!-- Save indicator -->
+    <div v-if="saving" class="flex items-center gap-2 text-xs text-slate-500">
+      <ArrowPathIcon class="h-3.5 w-3.5 animate-spin" />
+      Saving changes...
+    </div>
+    <div v-if="saveError" class="text-xs text-red-600">{{ saveError }}</div>
+  </div>
+</template>
+
+<script setup>
+import { ref, watch, onUnmounted } from 'vue'
+import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue'
+import {
+  PlayIcon,
+  PlusIcon,
+  PlusCircleIcon,
+  PencilSquareIcon,
+  TrashIcon,
+  CheckIcon,
+  ArrowPathIcon,
+  CursorArrowRaysIcon,
+  VideoCameraIcon,
+} from '@heroicons/vue/24/outline'
+import { assureApi } from '@/services/assureApi'
+
+const props = defineProps({
+  testCase: { type: Object, required: true },
+  steps: { type: Array, required: true },
+  browserType: { type: String, default: 'local' },
+})
+
+const emit = defineEmits(['steps-updated'])
+
+// Local copy of steps for editing
+let keyCounter = 0
+const localSteps = ref(props.steps.map(s => ({ ...s, _key: ++keyCounter })))
+
+watch(() => props.steps, (newSteps) => {
+  localSteps.value = newSteps.map(s => ({ ...s, _key: ++keyCounter }))
+})
+
+// Cleanup poll timer on unmount
+onUnmounted(() => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+})
+
+// Edit state
+const editingStep = ref(null)
+const editForm = ref({ action: '', selector: '', value: '', description: '' })
+const saving = ref(false)
+const saveError = ref('')
+
+// Insert state
+const showInsertModal = ref(false)
+const insertAfterIdx = ref(-1)
+const insertForm = ref({ action: 'click', selector: '', value: '', description: '' })
+
+// Replay state
+const replaying = ref(false)
+const replayFromStep = ref(0)
+const replayToStep = ref(0)
+const replayProgress = ref(0)
+const replayingStepIdx = ref(null)
+
+// Record state
+const recording = ref(false)
+const recordingSessionId = ref(null)
+const recordedActions = ref([])
+const recordUrl = ref('')
+const showRecordModal = ref(false)
+let pollTimer = null
+
+// Persist steps to backend
+async function persistSteps() {
+  saving.value = true
+  saveError.value = ''
+  try {
+    // Strip internal _key before sending
+    const stepsPayload = localSteps.value.map(({ _key, ...rest }) => rest)
+    await assureApi.updateTestCaseSteps(props.testCase.id, stepsPayload)
+    emit('steps-updated', stepsPayload)
+  } catch (err) {
+    saveError.value = 'Failed to save: ' + err.message
+  } finally {
+    saving.value = false
+  }
+}
+
+// ===== Edit Step =====
+function startEditStep(idx) {
+  const step = localSteps.value[idx]
+  editForm.value = {
+    action: step.action || step.type || 'click',
+    selector: step.selector || '',
+    value: step.value || '',
+    description: step.description || '',
+  }
+  editingStep.value = idx
+}
+
+function cancelEdit() {
+  editingStep.value = null
+}
+
+function saveEditStep() {
+  const idx = editingStep.value
+  if (idx == null) return
+  const step = localSteps.value[idx]
+  step.action = editForm.value.action
+  step.type = editForm.value.action
+  step.selector = editForm.value.selector
+  step.value = editForm.value.value
+  step.description = editForm.value.description
+  editingStep.value = null
+  persistSteps()
+}
+
+// ===== Delete Step =====
+function deleteStep(idx) {
+  localSteps.value.splice(idx, 1)
+  persistSteps()
+}
+
+// ===== Insert Step =====
+function openInsertModal(afterIdx) {
+  insertAfterIdx.value = afterIdx
+  insertForm.value = { action: 'click', selector: '', value: '', description: '' }
+  showInsertModal.value = true
+}
+
+function confirmInsert() {
+  const newStep = {
+    action: insertForm.value.action,
+    type: insertForm.value.action,
+    selector: insertForm.value.selector,
+    value: insertForm.value.value,
+    description: insertForm.value.description,
+    step_number: 0,
+    _key: ++keyCounter,
+  }
+
+  if (insertAfterIdx.value === -1) {
+    localSteps.value.unshift(newStep)
+  } else {
+    localSteps.value.splice(insertAfterIdx.value + 1, 0, newStep)
+  }
+
+  // Re-number steps
+  localSteps.value.forEach((s, i) => { s.step_number = i + 1 })
+  showInsertModal.value = false
+  persistSteps()
+}
+
+// ===== Replay =====
+async function replaySingleStep(idx) {
+  replayFromStep.value = idx
+  replayToStep.value = idx
+  replaying.value = true
+  replayProgress.value = 0
+  replayingStepIdx.value = idx
+  try {
+    await assureApi.replayTestSteps(props.testCase.id, idx, idx, props.browserType)
+    replayProgress.value = 100
+  } catch (err) {
+    saveError.value = 'Replay failed: ' + err.message
+  } finally {
+    setTimeout(() => {
+      replaying.value = false
+      replayingStepIdx.value = null
+    }, 500)
+  }
+}
+
+async function replayAll() {
+  const total = localSteps.value.length
+  if (total === 0) return
+  replayFromStep.value = 0
+  replayToStep.value = total - 1
+  replaying.value = true
+  replayProgress.value = 0
+  try {
+    await assureApi.replayTestSteps(props.testCase.id, 0, total - 1, props.browserType)
+    replayProgress.value = 100
+  } catch (err) {
+    saveError.value = 'Replay failed: ' + err.message
+  } finally {
+    setTimeout(() => {
+      replaying.value = false
+      replayingStepIdx.value = null
+    }, 500)
+  }
+}
+
+// ===== Record =====
+function openRecordModal() {
+  // Pre-fill URL from test case base_url or first navigate step
+  const baseUrl = props.testCase?.base_url || props.testCase?.url || ''
+  const firstNav = localSteps.value.find(s => (s.action || s.type) === 'navigate')
+  recordUrl.value = baseUrl || firstNav?.url || firstNav?.value || 'https://'
+  recordedActions.value = []
+  showRecordModal.value = true
+}
+
+async function startRecording() {
+  if (!recordUrl.value) return
+  recording.value = true
+  showRecordModal.value = false
+  recordedActions.value = []
+  saveError.value = ''
+
+  try {
+    const result = await assureApi.startRecording(recordUrl.value, props.testCase?.project_id || '')
+    recordingSessionId.value = result.session_id
+    // Start polling for captured actions
+    pollTimer = setInterval(pollActions, 1000)
+  } catch (err) {
+    saveError.value = 'Failed to start recording: ' + err.message
+    recording.value = false
+  }
+}
+
+async function pollActions() {
+  if (!recordingSessionId.value) return
+  try {
+    const result = await assureApi.pollRecordingActions(recordingSessionId.value)
+    if (result.actions && result.actions.length > 0) {
+      recordedActions.value.push(...result.actions)
+    }
+  } catch (err) {
+    console.warn('Poll error:', err)
+  }
+}
+
+async function stopRecording() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+  if (!recordingSessionId.value) {
+    recording.value = false
+    return
+  }
+  try {
+    const result = await assureApi.stopRecording(recordingSessionId.value)
+    // Add captured steps to the step list
+    if (result.steps && result.steps.length > 0) {
+      for (const step of result.steps) {
+        localSteps.value.push({
+          action: step.action || step.type || 'click',
+          type: step.action || step.type || 'click',
+          selector: step.selector || '',
+          value: step.value || '',
+          url: step.url || '',
+          description: step.description || '',
+          step_number: localSteps.value.length + 1,
+          _key: ++keyCounter,
+        })
+      }
+      persistSteps()
+    }
+  } catch (err) {
+    saveError.value = 'Failed to stop recording: ' + err.message
+  } finally {
+    recording.value = false
+    recordingSessionId.value = null
+    recordedActions.value = []
+  }
+}
+
+// Style helper
+function actionBadgeClass(action) {
+  switch ((action || '').toLowerCase()) {
+    case 'click': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
+    case 'type': case 'fill': return 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+    case 'navigate': return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
+    case 'scroll': return 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300'
+    case 'wait': return 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+    case 'assert': return 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
+    default: return 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
+  }
+}
+</script>

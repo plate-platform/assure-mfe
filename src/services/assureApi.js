@@ -186,6 +186,20 @@ class AssureAPI {
     })
   }
 
+  async replayTestSteps(id, fromStep, toStep, browserType = 'local') {
+    return this.request(`/test-cases/${id}/replay-steps`, {
+      method: 'POST',
+      body: JSON.stringify({ from_step: fromStep, to_step: toStep, browser_type: browserType }),
+    })
+  }
+
+  async updateTestCaseSteps(id, steps) {
+    return this.request(`/test-cases/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ steps }),
+    })
+  }
+
   // ===== Test Runs =====
   async listTestRuns(projectId, page = 1, limit = 10) {
     const params = new URLSearchParams({ page, limit })
@@ -257,6 +271,96 @@ class AssureAPI {
     return this.request(path, {
       method: 'DELETE',
     })
+  }
+
+  // ===== SSE (Server-Sent Events) =====
+  /**
+   * Subscribe to real-time test run events via SSE.
+   * Returns an EventSource instance. Caller is responsible for closing it.
+   * @param {string} runId - Test run ID
+   * @param {object} handlers - { onStep, onComplete, onFailed, onCancelled, onError }
+   * @returns {EventSource}
+   */
+  subscribeToRunEvents(runId, handlers = {}) {
+    const url = `${this.baseURL}/test-runs/${runId}/events`
+    const eventSource = new EventSource(url)
+
+    eventSource.addEventListener('connected', (e) => {
+      console.log('SSE connected for run:', runId)
+    })
+
+    eventSource.addEventListener('step_complete', (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        if (handlers.onStep) handlers.onStep(data)
+      } catch (err) {
+        console.error('SSE step_complete parse error:', err)
+      }
+    })
+
+    eventSource.addEventListener('run_complete', (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        if (handlers.onComplete) handlers.onComplete(data)
+      } catch (err) {
+        console.error('SSE run_complete parse error:', err)
+      }
+      eventSource.close()
+    })
+
+    eventSource.addEventListener('run_failed', (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        if (handlers.onFailed) handlers.onFailed(data)
+      } catch (err) {
+        console.error('SSE run_failed parse error:', err)
+      }
+      eventSource.close()
+    })
+
+    eventSource.addEventListener('run_cancelled', (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        if (handlers.onCancelled) handlers.onCancelled(data)
+      } catch (err) {
+        console.error('SSE run_cancelled parse error:', err)
+      }
+      eventSource.close()
+    })
+
+    eventSource.onerror = (e) => {
+      console.warn('SSE connection error for run:', runId, e)
+      if (handlers.onError) handlers.onError(e)
+      // EventSource auto-reconnects on error by default
+    }
+
+    return eventSource
+  }
+
+  // === Recording ===
+
+  async startRecording(url, projectId = '') {
+    const resp = await fetch(`${this.baseURL}/api/v1/recording/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, project_id: projectId }),
+    })
+    if (!resp.ok) throw new Error(`Start recording failed: ${resp.status}`)
+    return resp.json()
+  }
+
+  async pollRecordingActions(sessionId) {
+    const resp = await fetch(`${this.baseURL}/api/v1/recording/${encodeURIComponent(sessionId)}/actions`)
+    if (!resp.ok) throw new Error(`Poll recording failed: ${resp.status}`)
+    return resp.json()
+  }
+
+  async stopRecording(sessionId) {
+    const resp = await fetch(`${this.baseURL}/api/v1/recording/${encodeURIComponent(sessionId)}/stop`, {
+      method: 'POST',
+    })
+    if (!resp.ok) throw new Error(`Stop recording failed: ${resp.status}`)
+    return resp.json()
   }
 }
 
