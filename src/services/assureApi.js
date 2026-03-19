@@ -254,6 +254,23 @@ class AssureAPI {
     })
   }
 
+  // ===== Element Picker =====
+  async startPickElement(sessionId) {
+    return this.request(`/browser-session/${sessionId}/pick-element`, {
+      method: 'POST',
+    })
+  }
+
+  async pollPickElement(sessionId) {
+    return this.request(`/browser-session/${sessionId}/pick-element`)
+  }
+
+  async stopPickElement(sessionId) {
+    return this.request(`/browser-session/${sessionId}/pick-element`, {
+      method: 'DELETE',
+    })
+  }
+
   // ===== Generic Helpers =====
   async get(path) {
     return this.request(path)
@@ -346,7 +363,7 @@ class AssureAPI {
   // === Recording ===
 
   async startRecording(url, projectId = '') {
-    const resp = await fetch(`${this.baseURL}/api/v1/recording/start`, {
+    const resp = await fetch(`${this.baseURL}/recording/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url, project_id: projectId }),
@@ -356,13 +373,13 @@ class AssureAPI {
   }
 
   async pollRecordingActions(sessionId) {
-    const resp = await fetch(`${this.baseURL}/api/v1/recording/${encodeURIComponent(sessionId)}/actions`)
+    const resp = await fetch(`${this.baseURL}/recording/${encodeURIComponent(sessionId)}/actions`)
     if (!resp.ok) throw new Error(`Poll recording failed: ${resp.status}`)
     return resp.json()
   }
 
   async stopRecording(sessionId) {
-    const resp = await fetch(`${this.baseURL}/api/v1/recording/${encodeURIComponent(sessionId)}/stop`, {
+    const resp = await fetch(`${this.baseURL}/recording/${encodeURIComponent(sessionId)}/stop`, {
       method: 'POST',
     })
     if (!resp.ok) throw new Error(`Stop recording failed: ${resp.status}`)

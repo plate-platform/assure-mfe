@@ -68,12 +68,73 @@
     </div>
 
     <!-- Step-by-Step Paused Indicator -->
-    <div v-if="stepByStepIdx !== null && !replaying" class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg px-4 py-2">
+    <div v-if="stepByStepIdx !== null && !replaying && failedStepIdx === null" class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg px-4 py-2">
       <div class="flex items-center gap-3">
         <span class="text-xs font-medium text-emerald-700 dark:text-emerald-300">
           Step {{ stepByStepIdx }} of {{ localSteps.length }} completed — click "Next Step" to continue
         </span>
         <button @click="resetStepByStep" class="ml-auto text-xs text-emerald-600 hover:text-emerald-800">Reset</button>
+      </div>
+    </div>
+
+    <!-- Step Failed Indicator -->
+    <div v-if="failedStepIdx !== null && !replaying" class="bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-800 rounded-lg px-4 py-3">
+      <div class="flex items-start gap-3">
+        <ExclamationTriangleIcon class="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
+        <div class="flex-1 min-w-0">
+          <p class="text-sm font-semibold text-red-700 dark:text-red-300">
+            Step {{ failedStepIdx + 1 }} failed
+          </p>
+          <p class="text-xs text-red-600 dark:text-red-400 mt-0.5 break-words">
+            {{ failedStepError }}
+          </p>
+          <!-- Picking mode indicator -->
+          <div v-if="pickingElement" class="mt-2 flex items-center gap-2 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-md px-3 py-2">
+            <CursorArrowRaysIcon class="h-4 w-4 text-purple-600 animate-pulse" />
+            <span class="text-xs font-medium text-purple-700 dark:text-purple-300">Click on the correct element in the browser...</span>
+            <button
+              @click="cancelPickElement"
+              class="ml-auto text-xs text-purple-600 hover:text-purple-800 underline"
+            >Cancel</button>
+          </div>
+          <div v-else class="flex items-center gap-2 mt-2">
+            <button
+              v-if="replaySessionId"
+              @click="startPickElement"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-purple-600 text-white hover:bg-purple-700 transition-colors"
+            >
+              <CursorArrowRaysIcon class="h-3.5 w-3.5" />
+              Pick Element
+            </button>
+            <button
+              @click="startEditStep(failedStepIdx)"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-red-600 text-white hover:bg-red-700 transition-colors"
+            >
+              <PencilSquareIcon class="h-3.5 w-3.5" />
+              Edit Step
+            </button>
+            <button
+              @click="deleteStep(failedStepIdx); failedStepIdx = null; failedStepError = ''"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/40 dark:text-red-300 transition-colors"
+            >
+              <TrashIcon class="h-3.5 w-3.5" />
+              Delete Step
+            </button>
+            <button
+              @click="retryFailedStep"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/40 dark:text-amber-300 transition-colors"
+            >
+              <ArrowPathIcon class="h-3.5 w-3.5" />
+              Retry
+            </button>
+            <button
+              @click="skipFailedStep"
+              class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-300 transition-colors"
+            >
+              Skip
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -111,6 +172,8 @@
           'group relative flex items-start gap-2.5 p-3 rounded-lg border transition-all',
           editingStep === idx
             ? 'border-purple-300 dark:border-purple-700 bg-purple-50/50 dark:bg-purple-900/20 ring-1 ring-purple-200 dark:ring-purple-800'
+            : failedStepIdx === idx
+            ? 'border-red-400 dark:border-red-700 bg-red-50/50 dark:bg-red-900/20 ring-1 ring-red-300 dark:ring-red-800'
             : replayingStepIdx === idx
             ? 'border-blue-300 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-900/20'
             : stepByStepIdx !== null && idx < stepByStepIdx
@@ -224,10 +287,43 @@
             <DialogPanel class="w-full max-w-md bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700">
               <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-700">
                 <DialogTitle class="text-base font-semibold text-slate-900 dark:text-white">
-                  {{ insertAfterIdx === -1 ? 'Add Step at Beginning' : `Insert Step After Step ${insertAfterIdx + 1}` }}
+                  Insert Step
                 </DialogTitle>
               </div>
               <div class="px-5 py-4 space-y-3">
+                <!-- Position selector (only when steps exist) -->
+                <div v-if="localSteps.length > 0" class="space-y-2">
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Position</label>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="radio" v-model="insertPosition" value="beginning" class="text-purple-600 focus:ring-purple-500" />
+                      <span class="text-sm text-slate-700 dark:text-slate-300">Beginning</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="radio" v-model="insertPosition" value="before" class="text-purple-600 focus:ring-purple-500" />
+                      <span class="text-sm text-slate-700 dark:text-slate-300">Before step</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="radio" v-model="insertPosition" value="after" class="text-purple-600 focus:ring-purple-500" />
+                      <span class="text-sm text-slate-700 dark:text-slate-300">After step</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="radio" v-model="insertPosition" value="end" class="text-purple-600 focus:ring-purple-500" />
+                      <span class="text-sm text-slate-700 dark:text-slate-300">End</span>
+                    </label>
+                  </div>
+                  <div v-if="insertPosition === 'before' || insertPosition === 'after'">
+                    <label class="block text-xs font-medium text-slate-500 mb-1">Step</label>
+                    <select
+                      v-model="insertStepIdx"
+                      class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                    >
+                      <option v-for="(step, idx) in localSteps" :key="idx" :value="idx">
+                        Step {{ idx + 1 }}: {{ step.description || step.action || 'Untitled' }}
+                      </option>
+                    </select>
+                  </div>
+                </div>
                 <div class="grid grid-cols-2 gap-3">
                   <div>
                     <label class="block text-xs font-medium text-slate-500 mb-1">Action *</label>
@@ -304,6 +400,35 @@
                     @keyup.enter="startRecording"
                   />
                 </div>
+                <!-- Insert position: only shown when existing steps are present -->
+                <div v-if="localSteps.length > 0" class="space-y-2">
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Insert recorded steps</label>
+                  <div class="flex items-center gap-3">
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="radio" v-model="recordInsertPosition" value="before" class="text-red-600 focus:ring-red-500" />
+                      <span class="text-sm text-slate-700 dark:text-slate-300">Before step</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="radio" v-model="recordInsertPosition" value="after" class="text-red-600 focus:ring-red-500" />
+                      <span class="text-sm text-slate-700 dark:text-slate-300">After step</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="radio" v-model="recordInsertPosition" value="end" class="text-red-600 focus:ring-red-500" />
+                      <span class="text-sm text-slate-700 dark:text-slate-300">At end</span>
+                    </label>
+                  </div>
+                  <div v-if="recordInsertPosition === 'before' || recordInsertPosition === 'after'">
+                    <label class="block text-xs font-medium text-slate-500 mb-1">Step</label>
+                    <select
+                      v-model="recordInsertStepIdx"
+                      class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                    >
+                      <option v-for="(step, idx) in localSteps" :key="idx" :value="idx">
+                        Step {{ idx + 1 }}: {{ step.description || step.action || 'Untitled' }}
+                      </option>
+                    </select>
+                  </div>
+                </div>
               </div>
               <div class="px-5 py-3 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-2">
                 <button @click="showRecordModal = false" class="px-3 py-1.5 text-sm font-medium rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 transition-colors">
@@ -342,6 +467,7 @@ import {
   ArrowPathIcon,
   CursorArrowRaysIcon,
   VideoCameraIcon,
+  ExclamationTriangleIcon,
 } from '@heroicons/vue/24/outline'
 import { assureApi } from '@/services/assureApi'
 
@@ -367,6 +493,10 @@ onUnmounted(() => {
     clearInterval(pollTimer)
     pollTimer = null
   }
+  if (pickPollTimer) {
+    clearInterval(pickPollTimer)
+    pickPollTimer = null
+  }
 })
 
 // Edit state
@@ -378,6 +508,8 @@ const saveError = ref('')
 // Insert state
 const showInsertModal = ref(false)
 const insertAfterIdx = ref(-1)
+const insertPosition = ref('end') // 'beginning' | 'before' | 'after' | 'end'
+const insertStepIdx = ref(0)
 const insertForm = ref({ action: 'click', selector: '', value: '', description: '' })
 
 // Replay state
@@ -390,6 +522,10 @@ const replayingStepIdx = ref(null)
 // Step-by-step replay state
 const stepByStepIdx = ref(null) // null = not started, 0..n-1 = next step index to play
 const replaySessionId = ref(null) // browser session ID for step-by-step reuse
+const failedStepIdx = ref(null)   // index of the step that failed during replay
+const failedStepError = ref('')   // error message for the failed step
+const pickingElement = ref(false) // true when element picker is active
+let pickPollTimer = null
 
 const stepByStepLabel = computed(() => {
   if (stepByStepIdx.value === null) return 'Replay Step by Step'
@@ -403,6 +539,8 @@ const recordingSessionId = ref(null)
 const recordedActions = ref([])
 const recordUrl = ref('')
 const showRecordModal = ref(false)
+const recordInsertPosition = ref('end') // 'end' | 'before' | 'after'
+const recordInsertStepIdx = ref(0)
 let pollTimer = null
 
 // Persist steps to backend
@@ -460,6 +598,8 @@ function deleteStep(idx) {
 function openInsertModal(afterIdx) {
   insertAfterIdx.value = afterIdx
   insertForm.value = { action: 'click', selector: '', value: '', description: '' }
+  insertPosition.value = localSteps.value.length === 0 ? 'end' : 'end'
+  insertStepIdx.value = localSteps.value.length > 0 ? localSteps.value.length - 1 : 0
   showInsertModal.value = true
 }
 
@@ -474,11 +614,17 @@ function confirmInsert() {
     _key: ++keyCounter,
   }
 
-  if (insertAfterIdx.value === -1) {
-    localSteps.value.unshift(newStep)
+  let idx
+  if (insertPosition.value === 'beginning') {
+    idx = 0
+  } else if (insertPosition.value === 'before') {
+    idx = insertStepIdx.value
+  } else if (insertPosition.value === 'after') {
+    idx = insertStepIdx.value + 1
   } else {
-    localSteps.value.splice(insertAfterIdx.value + 1, 0, newStep)
+    idx = localSteps.value.length
   }
+  localSteps.value.splice(idx, 0, newStep)
 
   // Re-number steps
   localSteps.value.forEach((s, i) => { s.step_number = i + 1 })
@@ -525,6 +671,9 @@ async function replayNextStep() {
   replaying.value = true
   replayProgress.value = 0
   replayingStepIdx.value = idx
+  // Clear previous failure state
+  failedStepIdx.value = null
+  failedStepError.value = ''
   try {
     const result = await assureApi.replayTestSteps(
       props.testCase.id, idx, idx, props.browserType,
@@ -537,15 +686,24 @@ async function replayNextStep() {
     if (result?.session_id) {
       replaySessionId.value = result.session_id
     }
-    replayProgress.value = 100
-    // Advance to next step
-    stepByStepIdx.value = idx + 1
-    // If last step, clear session reference
-    if (isLastStep) {
-      replaySessionId.value = null
+    // Check if the step actually failed
+    if (result?.status === 'failed' || result?.failed_steps > 0) {
+      const stepError = result?.steps?.[0]?.error || 'Step execution failed'
+      failedStepIdx.value = idx
+      failedStepError.value = stepError
+      // Don't advance — stay on the failed step so user can fix it
+    } else {
+      replayProgress.value = 100
+      // Advance to next step
+      stepByStepIdx.value = idx + 1
+      // If last step, clear session reference
+      if (isLastStep) {
+        replaySessionId.value = null
+      }
     }
   } catch (err) {
-    saveError.value = 'Replay failed: ' + err.message
+    failedStepIdx.value = idx
+    failedStepError.value = err.message || 'Replay failed'
   } finally {
     setTimeout(() => {
       replaying.value = false
@@ -570,6 +728,8 @@ async function resetStepByStep() {
   stepByStepIdx.value = null
   replayingStepIdx.value = null
   replaying.value = false
+  failedStepIdx.value = null
+  failedStepError.value = ''
 }
 
 async function cancelStepByStep() {
@@ -577,6 +737,81 @@ async function cancelStepByStep() {
   replayingStepIdx.value = null
   await cleanupReplaySession()
   stepByStepIdx.value = null
+  failedStepIdx.value = null
+  failedStepError.value = ''
+}
+
+function retryFailedStep() {
+  // Clear failure and retry the same step
+  const idx = failedStepIdx.value
+  failedStepIdx.value = null
+  failedStepError.value = ''
+  stepByStepIdx.value = idx
+  replayNextStep()
+}
+
+function skipFailedStep() {
+  // Skip the failed step and advance to the next
+  const idx = failedStepIdx.value
+  failedStepIdx.value = null
+  failedStepError.value = ''
+  stepByStepIdx.value = idx + 1
+}
+
+async function startPickElement() {
+  if (!replaySessionId.value) return
+  try {
+    await assureApi.startPickElement(replaySessionId.value)
+    pickingElement.value = true
+    // Poll for picked element
+    pickPollTimer = setInterval(async () => {
+      try {
+        const result = await assureApi.pollPickElement(replaySessionId.value)
+        if (result?.status === 'picked') {
+          clearInterval(pickPollTimer)
+          pickPollTimer = null
+          pickingElement.value = false
+          const selector = result.selector || ''
+          if (!selector) {
+            console.warn('Element picked but no selector generated', result)
+            return
+          }
+          // Update the failed step's selector
+          const idx = failedStepIdx.value
+          if (idx !== null && localSteps.value[idx]) {
+            localSteps.value[idx].selector = selector
+            if (result.text) {
+              localSteps.value[idx].description = `${localSteps.value[idx].action || 'click'} on "${result.text.substring(0, 50)}"`
+            }
+            emit('update:steps', localSteps.value)
+            // Save to DB before retrying (replay fetches steps from DB)
+            try {
+              await assureApi.updateTestCaseSteps(props.testCase.id, localSteps.value)
+            } catch (saveErr) {
+              console.error('Failed to save updated selector:', saveErr)
+            }
+            // Auto-retry with new selector
+            retryFailedStep()
+          }
+        }
+      } catch (e) {
+        console.error('Pick element poll error:', e)
+      }
+    }, 500)
+  } catch (e) {
+    console.error('Failed to start element picker:', e)
+  }
+}
+
+function cancelPickElement() {
+  if (pickPollTimer) {
+    clearInterval(pickPollTimer)
+    pickPollTimer = null
+  }
+  pickingElement.value = false
+  if (replaySessionId.value) {
+    assureApi.stopPickElement(replaySessionId.value).catch(() => {})
+  }
 }
 
 // ===== Record =====
@@ -586,6 +821,8 @@ function openRecordModal() {
   const firstNav = localSteps.value.find(s => (s.action || s.type) === 'navigate')
   recordUrl.value = baseUrl || firstNav?.url || firstNav?.value || 'https://'
   recordedActions.value = []
+  recordInsertPosition.value = 'end'
+  recordInsertStepIdx.value = localSteps.value.length > 0 ? localSteps.value.length - 1 : 0
   showRecordModal.value = true
 }
 
@@ -630,20 +867,30 @@ async function stopRecording() {
   }
   try {
     const result = await assureApi.stopRecording(recordingSessionId.value)
-    // Add captured steps to the step list
+    // Add captured steps to the step list at the chosen position
     if (result.steps && result.steps.length > 0) {
-      for (const step of result.steps) {
-        localSteps.value.push({
-          action: step.action || step.type || 'click',
-          type: step.action || step.type || 'click',
-          selector: step.selector || '',
-          value: step.value || '',
-          url: step.url || '',
-          description: step.description || '',
-          step_number: localSteps.value.length + 1,
-          _key: ++keyCounter,
-        })
+      const newSteps = result.steps.map(step => ({
+        action: step.action || step.type || 'click',
+        type: step.action || step.type || 'click',
+        selector: step.selector || '',
+        value: step.value || '',
+        url: step.url || '',
+        description: step.description || '',
+        step_number: 0,
+        _key: ++keyCounter,
+      }))
+
+      let insertIdx
+      if (recordInsertPosition.value === 'before') {
+        insertIdx = recordInsertStepIdx.value
+      } else if (recordInsertPosition.value === 'after') {
+        insertIdx = recordInsertStepIdx.value + 1
+      } else {
+        insertIdx = localSteps.value.length
       }
+      localSteps.value.splice(insertIdx, 0, ...newSteps)
+      // Re-number steps
+      localSteps.value.forEach((s, i) => { s.step_number = i + 1 })
       persistSteps()
     }
   } catch (err) {

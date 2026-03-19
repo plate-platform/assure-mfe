@@ -106,6 +106,18 @@
                 </template>
                 Generate Test
               </Button>
+
+              <Button
+                v-if="canCreateTest"
+                variant="secondary"
+                class="!bg-white/20 !text-white hover:!bg-white/30 border-0"
+                @click="showManualCreateModal = true"
+              >
+                <template #icon>
+                  <DocumentTextIcon class="h-4 w-4" />
+                </template>
+                Create Test
+              </Button>
             </div>
           </div>
         </div>
@@ -224,7 +236,6 @@
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-2">
                       <h3 class="text-base font-semibold text-slate-900 dark:text-white">{{ suite.name }}</h3>
-                      <StatusBadge :status="suite.status || 'draft'" />
                     </div>
                     <p class="text-sm text-slate-500 truncate mt-0.5">{{ suite.description || 'No description' }}</p>
                   </div>
@@ -258,10 +269,16 @@
               <div class="ml-14 bg-slate-50 dark:bg-slate-900/50 rounded-xl p-4 border border-slate-200/50 dark:border-slate-700/50">
                 <div class="flex items-center justify-between mb-4">
                   <h4 class="text-sm font-semibold text-slate-900 dark:text-white">Test Cases</h4>
-                  <button @click="prepareGenerateTest(suite)" class="text-sm text-purple-600 hover:text-purple-700 font-medium flex items-center gap-1">
-                    <PlusIcon class="h-4 w-4" />
-                    Add Test
-                  </button>
+                  <div class="flex items-center gap-2">
+                    <button @click="prepareManualTest(suite)" class="text-sm text-slate-600 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300 font-medium flex items-center gap-1">
+                      <DocumentTextIcon class="h-4 w-4" />
+                      Create Test
+                    </button>
+                    <button @click="prepareGenerateTest(suite)" class="text-sm text-purple-600 hover:text-purple-700 font-medium flex items-center gap-1">
+                      <SparklesIcon class="h-4 w-4" />
+                      Generate with AI
+                    </button>
+                  </div>
                 </div>
 
                 <LoadingSpinner v-if="loadingTestCases" text="Loading tests..." />
@@ -273,7 +290,7 @@
                   :icon="DocumentTextIcon"
                 >
                   <template #actions>
-                    <Button size="sm" variant="primary" @click="prepareGenerateTest(suite)">Generate First Test</Button>
+                    <span></span>
                   </template>
                 </EmptyState>
 
@@ -462,6 +479,9 @@
                 <div>
                   <div class="flex items-center gap-2">
                     <p class="text-sm font-medium text-slate-900 dark:text-white">Live Test Run</p>
+                    <span v-if="executingTestCaseName" class="text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded">
+                      {{ executingTestCaseName }}
+                    </span>
                     <span class="text-xs text-blue-600 dark:text-blue-400 font-mono flex items-center gap-1">
                       <span class="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse"></span>
                       Running
@@ -615,6 +635,11 @@
                       {{ run.execution_mode === 'autonomous' ? '🤖 AI' : '👤 Manual' }}
                     </Badge>
                   </div>
+                  <div v-if="run.test_suite_name || run.test_case_name" class="flex items-center gap-1.5 mt-0.5">
+                    <span v-if="run.test_suite_name" class="text-xs font-medium text-purple-600 dark:text-purple-400">{{ run.test_suite_name }}</span>
+                    <span v-if="run.test_suite_name && run.test_case_name" class="text-xs text-slate-400">/</span>
+                    <span v-if="run.test_case_name" class="text-xs font-medium text-slate-700 dark:text-slate-300">{{ run.test_case_name }}</span>
+                  </div>
                   <div class="flex items-center gap-3 mt-0.5">
                     <span class="text-xs text-slate-500">
                       <CheckCircleIcon class="h-3 w-3 inline text-emerald-500 mr-0.5" />
@@ -636,6 +661,10 @@
                 </div>
               </div>
               <div class="flex items-center gap-4">
+                <Button v-if="run.status === 'running'" size="sm" variant="danger" @click.stop="stopRunningRun(run)">
+                  <template #icon><StopIcon class="h-4 w-4" /></template>
+                  Stop
+                </Button>
                 <StatusBadge :status="run.status" />
                 <span class="text-xs text-slate-400 min-w-[120px] text-right">{{ formatRelativeTime(run.completed_at || run.started_at) }}</span>
                 <ChevronDownIcon :class="['h-5 w-5 text-slate-400 transition-transform', expandedRun === run.id ? 'rotate-180' : '']" />
@@ -794,6 +823,76 @@
                   <div class="mt-6 flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
                     <Button variant="secondary" @click="showCreateSuiteModal = false">Cancel</Button>
                     <Button variant="primary" type="submit" :loading="creatingSuite">{{ creatingSuite ? 'Creating...' : 'Create Suite' }}</Button>
+                  </div>
+                </form>
+              </DialogPanel>
+            </TransitionChild>
+          </div>
+        </div>
+      </Dialog>
+    </TransitionRoot>
+
+    <!-- Manual Create Test Modal -->
+    <TransitionRoot as="template" :show="showManualCreateModal">
+      <Dialog as="div" class="relative z-50" @close="showManualCreateModal = false">
+        <TransitionChild as="template" enter="ease-out duration-300" enter-from="opacity-0" enter-to="opacity-100" leave="ease-in duration-200" leave-from="opacity-100" leave-to="opacity-0">
+          <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" />
+        </TransitionChild>
+
+        <div class="fixed inset-0 z-10 overflow-y-auto">
+          <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+            <TransitionChild as="template" enter="ease-out duration-300" enter-from="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" enter-to="opacity-100 translate-y-0 sm:scale-100" leave="ease-in duration-200" leave-from="opacity-100 translate-y-0 sm:scale-100" leave-to="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95">
+              <DialogPanel class="relative transform overflow-hidden rounded-2xl bg-white dark:bg-slate-800 text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-2xl">
+                <div class="bg-gradient-to-r from-slate-700 to-slate-600 px-6 py-5">
+                  <div class="flex items-center gap-4">
+                    <div class="flex h-12 w-12 items-center justify-center rounded-xl bg-white/20">
+                      <DocumentTextIcon class="h-6 w-6 text-white" />
+                    </div>
+                    <div>
+                      <DialogTitle as="h3" class="text-lg font-semibold text-white">Create Test Case</DialogTitle>
+                      <p class="mt-0.5 text-sm text-slate-300">Create a blank test case — add steps manually or use recording</p>
+                    </div>
+                  </div>
+                </div>
+
+                <form @submit.prevent="createManualTest" class="px-6 py-5">
+                  <div class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                      <div>
+                        <label for="manualTestSuite" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Test Suite <span class="text-red-500">*</span></label>
+                        <select id="manualTestSuite" v-model="manualTestRequest.suite_id" required class="block w-full rounded-lg border-0 py-2.5 px-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 focus:ring-2 focus:ring-purple-500">
+                          <option value="">Select a suite...</option>
+                          <option v-for="suite in suites" :key="suite.id" :value="suite.id">{{ suite.name }}</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label for="manualPriority" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Priority</label>
+                        <select id="manualPriority" v-model="manualTestRequest.priority" class="block w-full rounded-lg border-0 py-2.5 px-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 focus:ring-2 focus:ring-purple-500">
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                          <option value="critical">Critical</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label for="manualTestName" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Test Name <span class="text-red-500">*</span></label>
+                      <input type="text" id="manualTestName" v-model="manualTestRequest.test_name" required class="block w-full rounded-lg border-0 py-2.5 px-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 focus:ring-2 focus:ring-purple-500" placeholder="e.g., Login with valid credentials" />
+                    </div>
+                    <div>
+                      <label for="manualDescription" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description</label>
+                      <textarea id="manualDescription" v-model="manualTestRequest.description" rows="3" class="block w-full rounded-lg border-0 py-2.5 px-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 focus:ring-2 focus:ring-purple-500 resize-none" placeholder="Optional description of what this test covers..."></textarea>
+                    </div>
+                    <div class="rounded-lg bg-slate-50 dark:bg-slate-900/50 px-4 py-3">
+                      <p class="text-xs text-slate-500 dark:text-slate-400">This will create a test case with no steps. You can then add steps manually or use the recorder to capture browser interactions.</p>
+                    </div>
+                  </div>
+                  <div class="mt-6 flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+                    <Button variant="secondary" @click="showManualCreateModal = false">Cancel</Button>
+                    <Button variant="primary" type="submit" :loading="creatingManualTest" :disabled="!manualTestRequest.suite_id || !manualTestRequest.test_name">
+                      <template #icon v-if="!creatingManualTest"><PlusIcon class="h-4 w-4" /></template>
+                      {{ creatingManualTest ? 'Creating...' : 'Create Test' }}
+                    </Button>
                   </div>
                 </form>
               </DialogPanel>
@@ -984,6 +1083,8 @@ const generating = ref(false)
 // UI State
 const showCreateSuiteModal = ref(false)
 const showGenerateModal = ref(false)
+const showManualCreateModal = ref(false)
+const creatingManualTest = ref(false)
 const showCodeModal = ref(false)
 const showConfirmationModal = ref(false)
 const confirmationConfig = ref({
@@ -1012,6 +1113,7 @@ const runningAllTests = ref(false)
 const executingSuite = ref(null)
 const executingTestCase = ref(null)
 const executingAutonomous = ref(null)
+const executingTestCaseName = ref('')
 const browserSession = ref(null)
 const latestReasoning = ref('')
 const isThinking = ref(false)
@@ -1031,6 +1133,7 @@ let sseEventSource = null  // SSE connection for real-time updates
 // Forms
 const newSuite = ref({ name: '', description: '', status: 'draft' })
 const generateRequest = ref({ suite_id: '', test_name: '', prompt: '', priority: 'medium' })
+const manualTestRequest = ref({ suite_id: '', test_name: '', description: '', priority: 'medium' })
 
 // Computed
 const totalTestCases = computed(() => suites.value.reduce((acc, s) => acc + (s.test_count || 0), 0))
@@ -1199,6 +1302,39 @@ const prepareGenerateTest = (suite) => {
   showGenerateModal.value = true
 }
 
+const prepareManualTest = (suite) => {
+  manualTestRequest.value.suite_id = suite.id
+  showManualCreateModal.value = true
+}
+
+const createManualTest = async () => {
+  creatingManualTest.value = true
+  try {
+    await assureApi.createTestCase({
+      suite_id: manualTestRequest.value.suite_id,
+      name: manualTestRequest.value.test_name || 'New Test Case',
+      description: manualTestRequest.value.description || '',
+      steps: [],
+      status: 'draft',
+      priority: manualTestRequest.value.priority || 'medium',
+    })
+
+    const savedSuiteId = manualTestRequest.value.suite_id
+    showManualCreateModal.value = false
+    manualTestRequest.value = { suite_id: '', test_name: '', description: '', priority: 'medium' }
+
+    if (expandedSuite.value === savedSuiteId) {
+      await fetchTestCases(savedSuiteId)
+    }
+    await fetchSuites()
+  } catch (error) {
+    console.error('Failed to create test case:', error)
+    alert('Failed to create test case: ' + error.message)
+  } finally {
+    creatingManualTest.value = false
+  }
+}
+
 const generateTest = async () => {
   generating.value = true
   try {
@@ -1263,6 +1399,7 @@ const runAllSuites = async () => {
 
 const executeTestCase = async (testCase) => {
   executingTestCase.value = testCase.id
+  executingTestCaseName.value = testCase.name || 'Unnamed Test'
   try {
     const result = await assureApi.executeTestCase(testCase.id, browserType.value)
     if (result?.browser_session?.stream_url) {
@@ -1279,6 +1416,7 @@ const executeTestCase = async (testCase) => {
 
 const executeAutonomous = async (testCase) => {
   executingAutonomous.value = testCase.id
+  executingTestCaseName.value = testCase.name || 'Unnamed Test'
   isThinking.value = true
   latestReasoning.value = 'Starting AI agent...'
   liveRunSteps.value = []
@@ -1443,6 +1581,20 @@ const stopPolling = () => {
   activeRunId.value = null
 }
 
+const stopRunningRun = async (run) => {
+  try {
+    await assureApi.stopTestRun(run.id)
+  } catch (e) {
+    console.error('Failed to stop test run:', e)
+  }
+  // If this is the currently executing run, clean up state
+  if (executingAutonomous.value || executingTestCase.value) {
+    await stopExecution()
+  } else {
+    await fetchTestRuns()
+  }
+}
+
 const startElapsedTimer = () => {
   executionStartTime.value = Date.now()
   elapsedTime.value = '0:00'
@@ -1492,6 +1644,7 @@ const stopExecution = async () => {
   browserSession.value = null
   executingTestCase.value = null
   executingAutonomous.value = null
+  executingTestCaseName.value = ''
   isThinking.value = false
   latestReasoning.value = ''
   liveRunSteps.value = []
