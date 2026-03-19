@@ -186,10 +186,16 @@ class AssureAPI {
     })
   }
 
-  async replayTestSteps(id, fromStep, toStep, browserType = 'local') {
+  async replayTestSteps(id, fromStep, toStep, browserType = 'local', { sessionId, keepSession } = {}) {
     return this.request(`/test-cases/${id}/replay-steps`, {
       method: 'POST',
-      body: JSON.stringify({ from_step: fromStep, to_step: toStep, browser_type: browserType }),
+      body: JSON.stringify({
+        from_step: fromStep,
+        to_step: toStep,
+        browser_type: browserType,
+        session_id: sessionId || undefined,
+        keep_session: keepSession || false,
+      }),
     })
   }
 

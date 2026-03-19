@@ -8,13 +8,22 @@
       </div>
       <div class="flex items-center gap-1.5">
         <button
-          @click="replayAll"
+          v-if="browserType !== 'headless'"
+          @click="replayNextStep"
           :disabled="replaying || localSteps.length === 0"
           class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          title="Replay all steps"
+          :title="stepByStepIdx === null ? 'Replay step by step' : `Play step ${stepByStepIdx + 1} of ${localSteps.length}`"
         >
           <PlayIcon class="h-3.5 w-3.5" />
-          Replay All
+          {{ stepByStepLabel }}
+        </button>
+        <button
+          v-if="stepByStepIdx !== null && browserType !== 'headless'"
+          @click="resetStepByStep"
+          class="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-md bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 transition-colors"
+          title="Reset step-by-step replay"
+        >
+          <ArrowPathIcon class="h-3.5 w-3.5" />
         </button>
         <button
           @click="openInsertModal(-1)"
@@ -49,12 +58,22 @@
       <div class="flex items-center gap-3">
         <ArrowPathIcon class="h-4 w-4 text-blue-600 animate-spin" />
         <div class="flex-1">
-          <p class="text-sm font-medium text-blue-700 dark:text-blue-300">Replaying steps {{ replayFromStep + 1 }}–{{ replayToStep + 1 }}...</p>
+          <p class="text-sm font-medium text-blue-700 dark:text-blue-300">Replaying step {{ replayingStepIdx !== null ? replayingStepIdx + 1 : replayFromStep + 1 }} of {{ localSteps.length }}...</p>
           <div class="mt-1 h-1.5 bg-blue-200 dark:bg-blue-800 rounded-full overflow-hidden">
-            <div class="h-full bg-blue-600 rounded-full transition-all" :style="{ width: replayProgress + '%' }"></div>
+            <div class="h-full bg-blue-600 rounded-full transition-all" :style="{ width: ((stepByStepIdx || 0) / localSteps.length) * 100 + '%' }"></div>
           </div>
         </div>
-        <button @click="replaying = false" class="text-xs text-blue-600 hover:text-blue-800">Cancel</button>
+        <button @click="cancelStepByStep" class="text-xs text-blue-600 hover:text-blue-800">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Step-by-Step Paused Indicator -->
+    <div v-if="stepByStepIdx !== null && !replaying" class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg px-4 py-2">
+      <div class="flex items-center gap-3">
+        <span class="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+          Step {{ stepByStepIdx }} of {{ localSteps.length }} completed — click "Next Step" to continue
+        </span>
+        <button @click="resetStepByStep" class="ml-auto text-xs text-emerald-600 hover:text-emerald-800">Reset</button>
       </div>
     </div>
 
@@ -94,6 +113,10 @@
             ? 'border-purple-300 dark:border-purple-700 bg-purple-50/50 dark:bg-purple-900/20 ring-1 ring-purple-200 dark:ring-purple-800'
             : replayingStepIdx === idx
             ? 'border-blue-300 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-900/20'
+            : stepByStepIdx !== null && idx < stepByStepIdx
+            ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/50 dark:bg-emerald-900/20'
+            : stepByStepIdx !== null && idx === stepByStepIdx
+            ? 'border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-900/20 ring-1 ring-amber-200 dark:ring-amber-800'
             : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 hover:border-slate-300 dark:hover:border-slate-600'
         ]"
       >
@@ -307,7 +330,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue'
 import {
   PlayIcon,
@@ -363,6 +386,16 @@ const replayFromStep = ref(0)
 const replayToStep = ref(0)
 const replayProgress = ref(0)
 const replayingStepIdx = ref(null)
+
+// Step-by-step replay state
+const stepByStepIdx = ref(null) // null = not started, 0..n-1 = next step index to play
+const replaySessionId = ref(null) // browser session ID for step-by-step reuse
+
+const stepByStepLabel = computed(() => {
+  if (stepByStepIdx.value === null) return 'Replay Step by Step'
+  if (stepByStepIdx.value >= localSteps.value.length) return 'All Steps Done'
+  return `Next Step (${stepByStepIdx.value + 1}/${localSteps.value.length})`
+})
 
 // Record state
 const recording = ref(false)
@@ -473,16 +506,44 @@ async function replaySingleStep(idx) {
   }
 }
 
-async function replayAll() {
+async function replayNextStep() {
   const total = localSteps.value.length
   if (total === 0) return
-  replayFromStep.value = 0
-  replayToStep.value = total - 1
+
+  // Determine which step to play
+  const idx = stepByStepIdx.value === null ? 0 : stepByStepIdx.value
+  if (idx >= total) {
+    // All steps done, close session and reset
+    await cleanupReplaySession()
+    stepByStepIdx.value = null
+    return
+  }
+
+  const isLastStep = idx === total - 1
+  replayFromStep.value = idx
+  replayToStep.value = idx
   replaying.value = true
   replayProgress.value = 0
+  replayingStepIdx.value = idx
   try {
-    await assureApi.replayTestSteps(props.testCase.id, 0, total - 1, props.browserType)
+    const result = await assureApi.replayTestSteps(
+      props.testCase.id, idx, idx, props.browserType,
+      {
+        sessionId: replaySessionId.value || undefined,
+        keepSession: !isLastStep,  // keep session alive unless it's the last step
+      }
+    )
+    // Store session ID for reuse in subsequent steps
+    if (result?.session_id) {
+      replaySessionId.value = result.session_id
+    }
     replayProgress.value = 100
+    // Advance to next step
+    stepByStepIdx.value = idx + 1
+    // If last step, clear session reference
+    if (isLastStep) {
+      replaySessionId.value = null
+    }
   } catch (err) {
     saveError.value = 'Replay failed: ' + err.message
   } finally {
@@ -491,6 +552,31 @@ async function replayAll() {
       replayingStepIdx.value = null
     }, 500)
   }
+}
+
+async function cleanupReplaySession() {
+  if (replaySessionId.value) {
+    try {
+      await assureApi.stopBrowserSession(replaySessionId.value)
+    } catch (e) {
+      // Session may already be gone
+    }
+    replaySessionId.value = null
+  }
+}
+
+async function resetStepByStep() {
+  await cleanupReplaySession()
+  stepByStepIdx.value = null
+  replayingStepIdx.value = null
+  replaying.value = false
+}
+
+async function cancelStepByStep() {
+  replaying.value = false
+  replayingStepIdx.value = null
+  await cleanupReplaySession()
+  stepByStepIdx.value = null
 }
 
 // ===== Record =====
