@@ -131,7 +131,6 @@
                   <p class="text-base font-semibold text-slate-900 dark:text-white group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">
                     {{ project.name }}
                   </p>
-                  <StatusBadge :status="project.status || 'active'" />
                 </div>
                 <p class="mt-1 text-sm text-slate-500 truncate">
                   {{ project.description || 'No description provided' }}
@@ -153,13 +152,13 @@
                   <Badge variant="secondary">{{ project.language }}</Badge>
                 </div>
                 <p class="text-xs text-slate-400">
-                  {{ project.test_suites?.length || 0 }} test suites
+                  {{ project.suite_count || 0 }} test suites
                 </p>
               </div>
               <div class="flex items-center gap-3">
                 <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 group-hover:bg-slate-100 dark:group-hover:bg-slate-700 transition-colors">
                   <DocumentTextIcon class="h-4 w-4 text-slate-400" />
-                  <span class="text-sm font-medium text-slate-600 dark:text-slate-400">{{ project.test_suites?.length || 0 }}</span>
+                  <span class="text-sm font-medium text-slate-600 dark:text-slate-400">{{ project.suite_count || 0 }}</span>
                 </div>
                 <button
                   v-if="canDeleteTest"
@@ -461,9 +460,9 @@ const newProject = ref({
 
 const stats = computed(() => ({
   totalProjects: projects.value.length,
-  totalSuites: projects.value.reduce((acc, p) => acc + (p.test_suites?.length || 0), 0),
-  passedTests: 0,
-  failedTests: 0,
+  totalSuites: projects.value.reduce((acc, p) => acc + (p.suite_count || 0), 0),
+  passedTests: projects.value.reduce((acc, p) => acc + (p.passed_runs || 0), 0),
+  failedTests: projects.value.reduce((acc, p) => acc + (p.failed_runs || 0), 0),
 }))
 
 const filteredProjects = computed(() => {

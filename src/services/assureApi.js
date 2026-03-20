@@ -206,6 +206,14 @@ class AssureAPI {
     })
   }
 
+  // ===== Import =====
+  async importPlaywrightScript(projectId, filename, content) {
+    return this.request('/import/playwright', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, filename, content }),
+    })
+  }
+
   // ===== Test Runs =====
   async listTestRuns(projectId, page = 1, limit = 10) {
     const params = new URLSearchParams({ page, limit })
@@ -383,6 +391,24 @@ class AssureAPI {
       method: 'POST',
     })
     if (!resp.ok) throw new Error(`Stop recording failed: ${resp.status}`)
+    return resp.json()
+  }
+
+  async startRecordingOnSession(sessionId, projectId = '') {
+    const resp = await fetch(`${this.baseURL}/recording/${encodeURIComponent(sessionId)}/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId }),
+    })
+    if (!resp.ok) throw new Error(`Start recording on session failed: ${resp.status}`)
+    return resp.json()
+  }
+
+  async stopRecordingOnSession(sessionId) {
+    const resp = await fetch(`${this.baseURL}/recording/${encodeURIComponent(sessionId)}/stop-only`, {
+      method: 'POST',
+    })
+    if (!resp.ok) throw new Error(`Stop recording on session failed: ${resp.status}`)
     return resp.json()
   }
 }

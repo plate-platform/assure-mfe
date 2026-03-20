@@ -118,6 +118,18 @@
                 </template>
                 Create Test
               </Button>
+
+              <Button
+                v-if="canCreateTest"
+                variant="secondary"
+                class="!bg-white/20 !text-white hover:!bg-white/30 border-0"
+                @click="showImportModal = true"
+              >
+                <template #icon>
+                  <ArrowUpTrayIcon class="h-4 w-4" />
+                </template>
+                Import Script
+              </Button>
             </div>
           </div>
         </div>
@@ -1010,6 +1022,127 @@
         </div>
       </Dialog>
     </TransitionRoot>
+    <!-- Import Playwright Script Modal -->
+    <TransitionRoot as="template" :show="showImportModal">
+      <Dialog as="div" class="relative z-50" @close="showImportModal = false">
+        <TransitionChild as="template" enter="ease-out duration-300" enter-from="opacity-0" enter-to="opacity-100" leave="ease-in duration-200" leave-from="opacity-100" leave-to="opacity-0">
+          <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" />
+        </TransitionChild>
+
+        <div class="fixed inset-0 z-10 overflow-y-auto">
+          <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+            <TransitionChild as="template" enter="ease-out duration-300" enter-from="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" enter-to="opacity-100 translate-y-0 sm:scale-100" leave="ease-in duration-200" leave-from="opacity-100 translate-y-0 sm:scale-100" leave-to="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95">
+              <DialogPanel class="relative transform overflow-hidden rounded-2xl bg-white dark:bg-slate-800 text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-2xl">
+                <div class="bg-gradient-to-r from-blue-600 to-purple-600 px-6 py-5">
+                  <div class="flex items-center gap-4">
+                    <div class="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10">
+                      <ArrowUpTrayIcon class="h-6 w-6 text-white" />
+                    </div>
+                    <div>
+                      <DialogTitle as="h3" class="text-lg font-semibold text-white">Import Playwright Script</DialogTitle>
+                      <p class="mt-0.5 text-sm text-blue-100">Upload a .spec.ts or .test.ts file to convert into test suites &amp; cases</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="px-6 py-5">
+                  <!-- File Upload Area -->
+                  <div
+                    class="relative border-2 border-dashed rounded-xl p-8 text-center transition-colors"
+                    :class="importDragOver ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20' : 'border-slate-300 dark:border-slate-600 hover:border-purple-400'"
+                    @dragover.prevent="importDragOver = true"
+                    @dragleave.prevent="importDragOver = false"
+                    @drop.prevent="handleImportDrop"
+                  >
+                    <ArrowUpTrayIcon class="h-10 w-10 mx-auto text-slate-400 dark:text-slate-500 mb-3" />
+                    <p class="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Drag &amp; drop your Playwright test file here
+                    </p>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">or</p>
+                    <label class="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-purple-600 text-white text-sm font-medium rounded-lg cursor-pointer hover:bg-purple-700 transition-colors">
+                      <ArrowUpTrayIcon class="h-4 w-4" />
+                      Choose File
+                      <input type="file" class="hidden" accept=".ts,.js,.spec.ts,.test.ts,.spec.js,.test.js" @change="handleImportFileSelect" />
+                    </label>
+                    <p class="text-xs text-slate-400 mt-3">Supports .spec.ts, .test.ts, .spec.js, .test.js files</p>
+                  </div>
+
+                  <!-- Selected File Info -->
+                  <div v-if="importFile" class="mt-4 bg-slate-50 dark:bg-slate-900 rounded-lg p-4">
+                    <div class="flex items-center justify-between">
+                      <div class="flex items-center gap-3">
+                        <div class="h-10 w-10 bg-blue-100 dark:bg-blue-900/40 rounded-lg flex items-center justify-center">
+                          <DocumentTextIcon class="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                        </div>
+                        <div>
+                          <p class="text-sm font-medium text-slate-900 dark:text-white">{{ importFile.name }}</p>
+                          <p class="text-xs text-slate-500">{{ (importFile.size / 1024).toFixed(1) }} KB</p>
+                        </div>
+                      </div>
+                      <button @click="importFile = null; importFileContent = ''" class="text-slate-400 hover:text-red-500 transition-colors">
+                        <XMarkIcon class="h-5 w-5" />
+                      </button>
+                    </div>
+
+                    <!-- Preview -->
+                    <div class="mt-3">
+                      <p class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Preview:</p>
+                      <pre class="text-xs text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 rounded-lg p-3 max-h-48 overflow-auto border border-slate-200 dark:border-slate-700 font-mono">{{ importFileContent.slice(0, 2000) }}{{ importFileContent.length > 2000 ? '\n...truncated' : '' }}</pre>
+                    </div>
+                  </div>
+
+                  <!-- Or Paste Content -->
+                  <div class="mt-4">
+                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Or paste script content directly</label>
+                    <textarea
+                      v-model="importPastedContent"
+                      rows="6"
+                      class="block w-full rounded-lg border-0 py-2.5 px-3 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 focus:ring-2 focus:ring-purple-500 resize-none"
+                      placeholder="import { test, expect } from '@playwright/test';&#10;&#10;test.describe('My Suite', () => {&#10;  test('my test', async ({ page }) => {&#10;    await page.goto('https://example.com');&#10;    ...&#10;  });&#10;});"
+                    ></textarea>
+                  </div>
+
+                  <!-- Import Result -->
+                  <div v-if="importResult" class="mt-4 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg p-4">
+                    <div class="flex items-center gap-2 mb-2">
+                      <CheckCircleIcon class="h-5 w-5 text-emerald-600" />
+                      <p class="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Import Successful!</p>
+                    </div>
+                    <div class="flex gap-4 text-sm text-emerald-700 dark:text-emerald-400">
+                      <span>{{ importResult.suites?.length || 0 }} suite(s)</span>
+                      <span>{{ importResult.test_cases || 0 }} test case(s)</span>
+                      <span>{{ importResult.steps || 0 }} step(s)</span>
+                    </div>
+                  </div>
+
+                  <!-- Import Error -->
+                  <div v-if="importError" class="mt-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
+                    <div class="flex items-center gap-2">
+                      <XCircleIcon class="h-5 w-5 text-red-600" />
+                      <p class="text-sm text-red-800 dark:text-red-300">{{ importError }}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="px-6 py-4 flex items-center justify-end gap-3 border-t border-slate-200 dark:border-slate-700">
+                  <Button variant="secondary" @click="closeImportModal">{{ importResult ? 'Done' : 'Cancel' }}</Button>
+                  <Button
+                    v-if="!importResult"
+                    variant="primary"
+                    :loading="importing"
+                    :disabled="!importFileContent && !importPastedContent"
+                    @click="doImport"
+                  >
+                    {{ importing ? 'Importing...' : 'Import Script' }}
+                  </Button>
+                </div>
+              </DialogPanel>
+            </TransitionChild>
+          </div>
+        </div>
+      </Dialog>
+    </TransitionRoot>
+
     <!-- Confirmation Modal -->
     <ConfirmationModal
       :show="showConfirmationModal"
@@ -1058,6 +1191,7 @@ import {
   TrashIcon,
   StopIcon,
   ExclamationTriangleIcon,
+  ArrowUpTrayIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, EmptyState, LoadingSpinner, ConfirmationModal } from '@/components/common'
 import StepEditor from '@/components/StepEditor.vue'
@@ -1084,6 +1218,7 @@ const generating = ref(false)
 const showCreateSuiteModal = ref(false)
 const showGenerateModal = ref(false)
 const showManualCreateModal = ref(false)
+const showImportModal = ref(false)
 const creatingManualTest = ref(false)
 const showCodeModal = ref(false)
 const showConfirmationModal = ref(false)
@@ -1134,6 +1269,15 @@ let sseEventSource = null  // SSE connection for real-time updates
 const newSuite = ref({ name: '', description: '', status: 'draft' })
 const generateRequest = ref({ suite_id: '', test_name: '', prompt: '', priority: 'medium' })
 const manualTestRequest = ref({ suite_id: '', test_name: '', description: '', priority: 'medium' })
+
+// Import state
+const importFile = ref(null)
+const importFileContent = ref('')
+const importPastedContent = ref('')
+const importDragOver = ref(false)
+const importing = ref(false)
+const importResult = ref(null)
+const importError = ref(null)
 
 // Computed
 const totalTestCases = computed(() => suites.value.reduce((acc, s) => acc + (s.test_count || 0), 0))
@@ -1654,6 +1798,65 @@ const stopExecution = async () => {
   // The GET handler will auto-fix any "running" run that has no active goroutine
   setTimeout(() => fetchTestRuns(), 3000)
   setTimeout(() => fetchTestRuns(), 8000)
+}
+
+// Import Playwright script handlers
+const handleImportFileSelect = (e) => {
+  const file = e.target.files[0]
+  if (!file) return
+  importFile.value = file
+  importError.value = null
+  importResult.value = null
+  const reader = new FileReader()
+  reader.onload = (evt) => {
+    importFileContent.value = evt.target.result
+  }
+  reader.readAsText(file)
+}
+
+const handleImportDrop = (e) => {
+  importDragOver.value = false
+  const file = e.dataTransfer.files[0]
+  if (!file) return
+  importFile.value = file
+  importError.value = null
+  importResult.value = null
+  const reader = new FileReader()
+  reader.onload = (evt) => {
+    importFileContent.value = evt.target.result
+  }
+  reader.readAsText(file)
+}
+
+const doImport = async () => {
+  const content = importFileContent.value || importPastedContent.value
+  if (!content) return
+  importing.value = true
+  importError.value = null
+  importResult.value = null
+  try {
+    const result = await assureApi.importPlaywrightScript(
+      projectId.value,
+      importFile.value?.name || 'pasted-script.spec.ts',
+      content
+    )
+    importResult.value = result
+    await fetchSuites()
+  } catch (error) {
+    console.error('Import failed:', error)
+    importError.value = error.message || 'Failed to import script'
+  } finally {
+    importing.value = false
+  }
+}
+
+const closeImportModal = () => {
+  showImportModal.value = false
+  importFile.value = null
+  importFileContent.value = ''
+  importPastedContent.value = ''
+  importResult.value = null
+  importError.value = null
 }
 
 const analyzeApp = async () => {

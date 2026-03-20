@@ -185,7 +185,6 @@ onMounted(() => {
               <div :class="['h-12 w-12 rounded-xl flex items-center justify-center shadow-lg', getProjectStatusClass(project.status)]">
                 <BeakerIcon class="h-6 w-6 text-white" />
               </div>
-              <StatusBadge :status="project.status || 'active'" />
             </div>
             
             <h3 class="text-lg font-semibold text-slate-900 dark:text-white group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">
