@@ -540,34 +540,119 @@
                     </div>
 
                     <!-- Import Result -->
-                    <div v-if="githubImportResult" class="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 p-4">
-                      <div class="flex items-center gap-2 mb-3">
-                        <CheckCircleIcon class="h-5 w-5 text-emerald-600" />
-                        <p class="text-sm font-medium text-emerald-700 dark:text-emerald-300">Import Successful!</p>
+                    <div v-if="githubImportResult" class="space-y-4">
+                      <!-- Summary Banner -->
+                      <div class="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 p-4">
+                        <div class="flex items-center gap-2 mb-3">
+                          <CheckCircleIcon class="h-5 w-5 text-emerald-600" />
+                          <p class="text-sm font-medium text-emerald-700 dark:text-emerald-300">Import Successful!</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 text-sm">
+                          <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                            <FolderIcon class="h-3.5 w-3.5" />
+                            <span>{{ githubImportResult.files }} files scanned</span>
+                          </div>
+                          <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                            <BeakerIcon class="h-3.5 w-3.5" />
+                            <span>{{ githubImportResult.suites }} test suites</span>
+                          </div>
+                          <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                            <DocumentTextIcon class="h-3.5 w-3.5" />
+                            <span>{{ githubImportResult.test_cases }} test cases</span>
+                          </div>
+                          <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                            <CommandLineIcon class="h-3.5 w-3.5" />
+                            <span>{{ githubImportResult.steps }} test steps</span>
+                          </div>
+                        </div>
+                        <div v-if="githubImportResult.config_found" class="mt-2 flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                          <CheckCircleIcon class="h-3.5 w-3.5" />
+                          Playwright config detected ({{ githubImportResult.language }})
+                        </div>
                       </div>
-                      <div class="grid grid-cols-2 gap-2 text-sm">
-                        <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                          <FolderIcon class="h-3.5 w-3.5" />
-                          <span>{{ githubImportResult.files }} files scanned</span>
+
+                      <!-- Tag Summary -->
+                      <div v-if="githubImportResult.tag_summary && Object.keys(githubImportResult.tag_summary).length" class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-4">
+                        <div class="flex items-center gap-2 mb-3">
+                          <TagIcon class="h-4 w-4 text-purple-500" />
+                          <p class="text-sm font-medium text-slate-900 dark:text-white">Auto-detected Tags</p>
                         </div>
-                        <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                          <BeakerIcon class="h-3.5 w-3.5" />
-                          <span>{{ githubImportResult.suites }} test suites</span>
-                        </div>
-                        <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                          <DocumentTextIcon class="h-3.5 w-3.5" />
-                          <span>{{ githubImportResult.test_cases }} test cases</span>
-                        </div>
-                        <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-                          <CommandLineIcon class="h-3.5 w-3.5" />
-                          <span>{{ githubImportResult.steps }} test steps</span>
+                        <div class="flex flex-wrap gap-1.5">
+                          <span
+                            v-for="(count, tag) in githubImportResult.tag_summary"
+                            :key="tag"
+                            :class="tagColor(tag)"
+                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium"
+                          >
+                            {{ tag }}
+                            <span class="opacity-60">&times;{{ count }}</span>
+                          </span>
                         </div>
                       </div>
-                      <div v-if="githubImportResult.config_found" class="mt-2 flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-                        <CheckCircleIcon class="h-3.5 w-3.5" />
-                        Playwright config detected ({{ githubImportResult.language }})
+
+                      <!-- Suite Breakdown -->
+                      <div v-if="githubImportResult.suite_details?.length" class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+                          <p class="text-sm font-medium text-slate-900 dark:text-white">Suite Breakdown</p>
+                        </div>
+                        <div class="divide-y divide-slate-100 dark:divide-slate-700 max-h-60 overflow-y-auto">
+                          <div v-for="(suite, si) in githubImportResult.suite_details" :key="si">
+                            <button
+                              class="w-full flex items-center justify-between px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors text-left"
+                              @click="toggleSuite(si)"
+                            >
+                              <div class="flex items-center gap-2 min-w-0">
+                                <ChevronDownIcon
+                                  class="h-3.5 w-3.5 text-slate-400 transition-transform flex-shrink-0"
+                                  :class="{ '-rotate-90': !expandedSuites.has(si) }"
+                                />
+                                <BeakerIcon class="h-3.5 w-3.5 text-purple-500 flex-shrink-0" />
+                                <span class="text-sm text-slate-900 dark:text-white truncate">{{ suite.name }}</span>
+                              </div>
+                              <div class="flex items-center gap-3 flex-shrink-0 ml-2">
+                                <span class="text-xs text-slate-500">{{ suite.test_count }} tests</span>
+                                <span class="text-xs text-slate-400">{{ suite.step_count }} steps</span>
+                              </div>
+                            </button>
+                            <!-- Expanded test list -->
+                            <div v-if="expandedSuites.has(si)" class="bg-slate-50/50 dark:bg-slate-900/30 px-4 pb-2">
+                              <div v-for="(test, ti) in suite.tests" :key="ti" class="py-1.5 pl-6 border-l-2 border-slate-200 dark:border-slate-600 ml-1">
+                                <div class="flex items-start justify-between gap-2">
+                                  <div class="min-w-0">
+                                    <p class="text-xs text-slate-700 dark:text-slate-300 truncate">{{ test.name }}</p>
+                                    <div class="flex items-center gap-1 mt-0.5">
+                                      <span v-if="test.test_type" class="text-[10px] px-1.5 py-0 rounded bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300 font-medium">{{ test.test_type }}</span>
+                                      <span v-if="test.priority" class="text-[10px] px-1.5 py-0 rounded font-medium"
+                                        :class="{
+                                          'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300': test.priority === 'critical',
+                                          'bg-orange-100 text-orange-600 dark:bg-orange-900/40 dark:text-orange-300': test.priority === 'high',
+                                          'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300': test.priority === 'medium',
+                                        }"
+                                      >{{ test.priority }}</span>
+                                      <span
+                                        v-for="tag in (test.tags || []).slice(0, 3)"
+                                        :key="tag"
+                                        :class="tagColor(tag)"
+                                        class="text-[10px] px-1.5 py-0 rounded-full font-medium"
+                                      >{{ tag }}</span>
+                                      <span v-if="(test.tags || []).length > 3" class="text-[10px] text-slate-400">+{{ test.tags.length - 3 }}</span>
+                                    </div>
+                                  </div>
+                                  <div class="flex items-center gap-2 flex-shrink-0 text-[10px] text-slate-400">
+                                    <span>{{ test.step_count }} steps</span>
+                                    <span v-if="test.source_line" class="flex items-center gap-0.5">
+                                      <CodeBracketIcon class="h-2.5 w-2.5" />L{{ test.source_line }}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                      <div v-if="githubImportResult.errors?.length" class="mt-3 border-t border-emerald-200 dark:border-emerald-800 pt-2">
+
+                      <!-- Warnings -->
+                      <div v-if="githubImportResult.errors?.length" class="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-4">
                         <p class="text-xs font-medium text-amber-600 dark:text-amber-400 mb-1">Warnings:</p>
                         <ul class="text-xs text-amber-600/80 dark:text-amber-400/80 space-y-0.5">
                           <li v-for="(err, i) in githubImportResult.errors.slice(0, 5)" :key="i">• {{ err }}</li>
@@ -666,6 +751,9 @@ import {
   ArrowDownTrayIcon,
   LinkIcon,
   ArrowRightIcon,
+  TagIcon,
+  CodeBracketIcon,
+  ChevronDownIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, SearchInput, EmptyState, LoadingSpinner } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
@@ -694,6 +782,7 @@ const githubImporting = ref(false)
 const githubImportStatus = ref('')
 const githubImportResult = ref(null)
 const githubImportError = ref('')
+const expandedSuites = ref(new Set())
 const githubImport = ref({
   repoUrl: '',
   projectName: '',
@@ -812,6 +901,7 @@ const closeGitHubImportModal = () => {
   githubImportResult.value = null
   githubImportError.value = ''
   githubImport.value = { repoUrl: '', projectName: '', baseUrl: '' }
+  expandedSuites.value = new Set()
 }
 
 const goToImportedProject = () => {
@@ -819,6 +909,33 @@ const goToImportedProject = () => {
     router.push(`/test-projects/${githubImportResult.value.project.id}`)
   }
   closeGitHubImportModal()
+}
+
+const toggleSuite = (index) => {
+  if (expandedSuites.value.has(index)) {
+    expandedSuites.value.delete(index)
+  } else {
+    expandedSuites.value.add(index)
+  }
+}
+
+const tagColor = (tag) => {
+  const colors = {
+    auth: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+    checkout: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
+    cart: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+    search: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300',
+    navigation: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300',
+    form: 'bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300',
+    api: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
+    negative: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+    smoke: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
+    critical: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300',
+    crud: 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300',
+    ui: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-900/40 dark:text-fuchsia-300',
+    e2e: 'bg-slate-100 text-slate-700 dark:bg-slate-900/40 dark:text-slate-300',
+  }
+  return colors[tag] || 'bg-gray-100 text-gray-700 dark:bg-gray-900/40 dark:text-gray-300'
 }
 
 onMounted(() => {
