@@ -236,6 +236,10 @@
                 'inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
                 actionBadgeClass(step.action || step.type)
               ]">{{ step.action || step.type || '—' }}</span>
+              <span v-if="step.url" class="inline-flex items-center gap-1 text-xs text-blue-500 font-mono truncate max-w-[280px] cursor-pointer hover:text-blue-600" :title="step.url" @click="startEditStep(idx)">
+                <LinkIcon class="h-3 w-3 flex-shrink-0" />
+                {{ step.url }}
+              </span>
               <span v-if="step.selector" class="inline-flex items-center gap-1 text-xs text-slate-500 font-mono truncate max-w-[280px] cursor-pointer hover:text-purple-600" :title="step.selector" @click="startEditStep(idx)">
                 <CursorArrowRaysIcon class="h-3 w-3 flex-shrink-0" />
                 {{ step.selector }}
@@ -267,8 +271,12 @@
                 </div>
                 <div>
                   <label class="block text-xs font-medium text-slate-500 mb-1">Value</label>
-                  <input v-model="editForm.value" type="text" placeholder="Value (URL, text, wait ms...)" class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent" />
+                  <input v-model="editForm.value" type="text" placeholder="Value (text, wait ms...)" class="w-full text-sm border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent" />
                 </div>
+              </div>
+              <div v-if="editForm.action === 'navigate'">
+                <label class="block text-xs font-medium text-slate-500 mb-1">URL</label>
+                <input v-model="editForm.url" type="text" placeholder="https://example.com or /path" class="w-full text-sm font-mono border border-slate-300 dark:border-slate-600 rounded-md px-2.5 py-1.5 bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-transparent" />
               </div>
               <div>
                 <label class="block text-xs font-medium text-slate-500 mb-1">Selector</label>
@@ -504,6 +512,7 @@ import {
   CheckIcon,
   ArrowPathIcon,
   CursorArrowRaysIcon,
+  LinkIcon,
   VideoCameraIcon,
   ExclamationTriangleIcon,
   Bars3Icon,
@@ -544,7 +553,7 @@ onUnmounted(() => {
 
 // Edit state
 const editingStep = ref(null)
-const editForm = ref({ action: '', selector: '', value: '', description: '' })
+const editForm = ref({ action: '', selector: '', value: '', url: '', description: '' })
 const saving = ref(false)
 const saveError = ref('')
 
@@ -611,6 +620,7 @@ function startEditStep(idx) {
     action: step.action || step.type || 'click',
     selector: step.selector || '',
     value: step.value || '',
+    url: step.url || '',
     description: step.description || '',
   }
   editingStep.value = idx
@@ -628,6 +638,7 @@ function saveEditStep() {
   step.type = editForm.value.action
   step.selector = editForm.value.selector
   step.value = editForm.value.value
+  step.url = editForm.value.url
   step.description = editForm.value.description
   editingStep.value = null
   // During step-by-step replay, mark as unsaved for explicit save
