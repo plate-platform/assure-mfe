@@ -34,12 +34,12 @@
           Add Step
         </button>
         <button
-          @click="recording ? stopRecording() : openRecordModal()"
+          @click="recording ? stopRecording() : (replaySessionId ? startRecordingOnExistingSession() : openRecordModal())"
           class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors"
           :class="recording
             ? 'bg-red-600 text-white hover:bg-red-700 animate-pulse'
             : 'bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60'"
-          title="Record a step by interacting with the browser"
+          :title="replaySessionId && !recording ? 'Record from current browser page' : 'Record a step by interacting with the browser'"
         >
           <template v-if="recording">
             <span class="w-2 h-2 bg-white rounded-full"></span>
@@ -67,8 +67,32 @@
       </div>
     </div>
 
+    <!-- Unsaved Changes Banner -->
+    <div v-if="unsavedStepChanges && !replaying" class="bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-800 rounded-lg px-4 py-2">
+      <div class="flex items-center gap-3">
+        <ExclamationTriangleIcon class="h-4 w-4 text-amber-500 flex-shrink-0" />
+        <span class="text-xs font-medium text-amber-700 dark:text-amber-300">Steps have been modified</span>
+        <div class="ml-auto flex items-center gap-2">
+          <button
+            @click="saveAndRetry"
+            class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-amber-600 text-white hover:bg-amber-700 transition-colors"
+          >
+            <CheckIcon class="h-3.5 w-3.5" />
+            Save & Retry
+          </button>
+          <button
+            @click="saveChangesOnly"
+            class="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+          >
+            <CheckIcon class="h-3.5 w-3.5" />
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Step-by-Step Paused Indicator -->
-    <div v-if="stepByStepIdx !== null && !replaying && failedStepIdx === null" class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg px-4 py-2">
+    <div v-if="stepByStepIdx !== null && !replaying && failedStepIdx === null && !unsavedStepChanges" class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg px-4 py-2">
       <div class="flex items-center gap-3">
         <span class="text-xs font-medium text-emerald-700 dark:text-emerald-300">
           Step {{ stepByStepIdx }} of {{ localSteps.length }} completed — click "Next Step" to continue
@@ -168,9 +192,20 @@
       <div
         v-for="(step, idx) in localSteps"
         :key="step._key || idx"
+        draggable="true"
+        @dragstart="onDragStart(idx, $event)"
+        @dragover.prevent="onDragOver(idx, $event)"
+        @dragenter.prevent="dropTargetIdx = idx"
+        @dragleave="onDragLeave(idx, $event)"
+        @drop.prevent="onDrop(idx)"
+        @dragend="onDragEnd"
         :class="[
           'group relative flex items-start gap-2.5 p-3 rounded-lg border transition-all',
-          editingStep === idx
+          dragIdx === idx
+            ? 'opacity-40 border-dashed border-purple-400'
+            : dropTargetIdx === idx && dragIdx !== null && dragIdx !== idx
+            ? 'border-purple-500 dark:border-purple-400 ring-2 ring-purple-300 dark:ring-purple-600'
+            : editingStep === idx
             ? 'border-purple-300 dark:border-purple-700 bg-purple-50/50 dark:bg-purple-900/20 ring-1 ring-purple-200 dark:ring-purple-800'
             : failedStepIdx === idx
             ? 'border-red-400 dark:border-red-700 bg-red-50/50 dark:bg-red-900/20 ring-1 ring-red-300 dark:ring-red-800'
@@ -183,9 +218,12 @@
             : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 hover:border-slate-300 dark:hover:border-slate-600'
         ]"
       >
-        <!-- Step Number -->
-        <div class="flex-shrink-0 w-7 h-7 rounded-md bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold text-xs flex items-center justify-center mt-0.5">
-          {{ idx + 1 }}
+        <!-- Drag Handle + Step Number -->
+        <div class="flex-shrink-0 flex items-center gap-1 mt-0.5">
+          <Bars3Icon class="h-4 w-4 text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 transition-opacity" />
+          <div class="w-7 h-7 rounded-md bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 font-bold text-xs flex items-center justify-center">
+            {{ idx + 1 }}
+          </div>
         </div>
 
         <!-- Step Content -->
@@ -468,6 +506,7 @@ import {
   CursorArrowRaysIcon,
   VideoCameraIcon,
   ExclamationTriangleIcon,
+  Bars3Icon,
 } from '@heroicons/vue/24/outline'
 import { assureApi } from '@/services/assureApi'
 
@@ -478,6 +517,10 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['steps-updated'])
+
+// Drag-and-drop state
+const dragIdx = ref(null)
+const dropTargetIdx = ref(null)
 
 // Local copy of steps for editing
 let keyCounter = 0
@@ -525,6 +568,7 @@ const replaySessionId = ref(null) // browser session ID for step-by-step reuse
 const failedStepIdx = ref(null)   // index of the step that failed during replay
 const failedStepError = ref('')   // error message for the failed step
 const pickingElement = ref(false) // true when element picker is active
+const unsavedStepChanges = ref(false) // true when a step was modified (pick/edit) but not saved yet
 let pickPollTimer = null
 
 const stepByStepLabel = computed(() => {
@@ -541,6 +585,7 @@ const recordUrl = ref('')
 const showRecordModal = ref(false)
 const recordInsertPosition = ref('end') // 'end' | 'before' | 'after'
 const recordInsertStepIdx = ref(0)
+const recordingOnExistingSession = ref(false) // true when recording on a replay session
 let pollTimer = null
 
 // Persist steps to backend
@@ -585,13 +630,73 @@ function saveEditStep() {
   step.value = editForm.value.value
   step.description = editForm.value.description
   editingStep.value = null
-  persistSteps()
+  // During step-by-step replay, mark as unsaved for explicit save
+  if (stepByStepIdx.value !== null || failedStepIdx.value !== null) {
+    unsavedStepChanges.value = true
+  } else {
+    persistSteps()
+  }
+}
+
+async function saveChangesOnly() {
+  await persistSteps()
+  unsavedStepChanges.value = false
+}
+
+async function saveAndRetry() {
+  await persistSteps()
+  unsavedStepChanges.value = false
+  if (failedStepIdx.value !== null) {
+    retryFailedStep()
+  }
 }
 
 // ===== Delete Step =====
 function deleteStep(idx) {
   localSteps.value.splice(idx, 1)
   persistSteps()
+}
+
+// ===== Drag and Drop =====
+function onDragStart(idx, e) {
+  dragIdx.value = idx
+  e.dataTransfer.effectAllowed = 'move'
+  e.dataTransfer.setData('text/plain', String(idx))
+}
+
+function onDragOver(idx, e) {
+  if (dragIdx.value === null || dragIdx.value === idx) return
+  e.dataTransfer.dropEffect = 'move'
+  dropTargetIdx.value = idx
+}
+
+function onDragLeave(idx, e) {
+  // Only clear if we're actually leaving the element (not entering a child)
+  if (!e.currentTarget.contains(e.relatedTarget)) {
+    if (dropTargetIdx.value === idx) dropTargetIdx.value = null
+  }
+}
+
+function onDrop(targetIdx) {
+  const fromIdx = dragIdx.value
+  if (fromIdx === null || fromIdx === targetIdx) {
+    dragIdx.value = null
+    dropTargetIdx.value = null
+    return
+  }
+  // Move the step
+  const [moved] = localSteps.value.splice(fromIdx, 1)
+  localSteps.value.splice(targetIdx, 0, moved)
+  // Re-number steps
+  localSteps.value.forEach((s, i) => { s.step_number = i + 1 })
+  dragIdx.value = null
+  dropTargetIdx.value = null
+  persistSteps()
+}
+
+function onDragEnd() {
+  dragIdx.value = null
+  dropTargetIdx.value = null
 }
 
 // ===== Insert Step =====
@@ -730,6 +835,7 @@ async function resetStepByStep() {
   replaying.value = false
   failedStepIdx.value = null
   failedStepError.value = ''
+  unsavedStepChanges.value = false
 }
 
 async function cancelStepByStep() {
@@ -739,6 +845,7 @@ async function cancelStepByStep() {
   stepByStepIdx.value = null
   failedStepIdx.value = null
   failedStepError.value = ''
+  unsavedStepChanges.value = false
 }
 
 function retryFailedStep() {
@@ -784,14 +891,8 @@ async function startPickElement() {
               localSteps.value[idx].description = `${localSteps.value[idx].action || 'click'} on "${result.text.substring(0, 50)}"`
             }
             emit('update:steps', localSteps.value)
-            // Save to DB before retrying (replay fetches steps from DB)
-            try {
-              await assureApi.updateTestCaseSteps(props.testCase.id, localSteps.value)
-            } catch (saveErr) {
-              console.error('Failed to save updated selector:', saveErr)
-            }
-            // Auto-retry with new selector
-            retryFailedStep()
+            // Mark as unsaved so user can review and save
+            unsavedStepChanges.value = true
           }
         }
       } catch (e) {
@@ -824,6 +925,28 @@ function openRecordModal() {
   recordInsertPosition.value = 'end'
   recordInsertStepIdx.value = localSteps.value.length > 0 ? localSteps.value.length - 1 : 0
   showRecordModal.value = true
+}
+
+async function startRecordingOnExistingSession() {
+  if (!replaySessionId.value) return
+  recording.value = true
+  recordingOnExistingSession.value = true
+  recordedActions.value = []
+  saveError.value = ''
+  // Insert recorded steps at the current step-by-step position
+  recordInsertPosition.value = stepByStepIdx.value !== null ? 'before' : 'end'
+  recordInsertStepIdx.value = stepByStepIdx.value !== null ? stepByStepIdx.value : localSteps.value.length - 1
+
+  try {
+    await assureApi.startRecordingOnSession(replaySessionId.value, props.testCase?.project_id || '')
+    recordingSessionId.value = replaySessionId.value
+    // Start polling for captured actions
+    pollTimer = setInterval(pollActions, 1000)
+  } catch (err) {
+    saveError.value = 'Failed to start recording on session: ' + err.message
+    recording.value = false
+    recordingOnExistingSession.value = false
+  }
 }
 
 async function startRecording() {
@@ -863,10 +986,14 @@ async function stopRecording() {
   }
   if (!recordingSessionId.value) {
     recording.value = false
+    recordingOnExistingSession.value = false
     return
   }
   try {
-    const result = await assureApi.stopRecording(recordingSessionId.value)
+    // Use the session-preserving stop when recording on an existing replay session
+    const result = recordingOnExistingSession.value
+      ? await assureApi.stopRecordingOnSession(recordingSessionId.value)
+      : await assureApi.stopRecording(recordingSessionId.value)
     // Add captured steps to the step list at the chosen position
     if (result.steps && result.steps.length > 0) {
       const newSteps = result.steps.map(step => ({
@@ -897,6 +1024,7 @@ async function stopRecording() {
     saveError.value = 'Failed to stop recording: ' + err.message
   } finally {
     recording.value = false
+    recordingOnExistingSession.value = false
     recordingSessionId.value = null
     recordedActions.value = []
   }

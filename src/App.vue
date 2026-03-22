@@ -39,7 +39,6 @@ onMounted(() => {
 const isStandalone = computed(() => !isEmbeddedInShell.value)
 
 const navigation = [
-  { name: 'Dashboard', path: '/', icon: HomeIcon },
   { name: 'Test Projects', path: '/test-projects', icon: FolderIcon },
 ]
 

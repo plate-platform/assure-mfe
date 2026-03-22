@@ -30,12 +30,20 @@ function checkPermission(required, permissions = []) {
   return false
 }
 
+// Check if running standalone (no shell providing permissions)
+function isStandalone() {
+  return !window.__PLATE_USER_PERMISSIONS__ && !window.__PLATE_SHELL__
+}
+
 // Get current permissions from window global (always fresh)
+// When standalone, grant all permissions by default
 function getCurrentPermissions() {
+  if (isStandalone()) return ['assure:*:*']
   return window.__PLATE_USER_PERMISSIONS__?.permissions || []
 }
 
 function getCurrentRoles() {
+  if (isStandalone()) return ['assure:admin']
   return window.__PLATE_USER_PERMISSIONS__?.roles || []
 }
 

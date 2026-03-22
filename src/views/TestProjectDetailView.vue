@@ -751,48 +751,63 @@
       </Card>
       
       <!-- Pagination Controls for Test Runs -->
-      <div v-if="testRuns.length > 0 || currentPage > 1" class="flex items-center justify-between px-4 py-3 sm:px-6">
-        <div class="flex flex-1 justify-between sm:hidden">
-          <Button 
-            variant="secondary" 
-            :disabled="currentPage === 1" 
+      <div v-if="testRuns.length > 0 || currentPage > 1" class="mt-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 px-5 py-3.5">
+        <!-- Mobile pagination -->
+        <div class="flex justify-between sm:hidden">
+          <button
+            :disabled="currentPage === 1"
             @click="changePage(currentPage - 1)"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            :class="currentPage === 1 ? 'text-slate-400 bg-slate-100 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'"
           >
+            <ChevronLeftIcon class="h-4 w-4" />
             Previous
-          </Button>
-          <Button 
-            variant="secondary" 
-            :disabled="!hasMoreRuns" 
+          </button>
+          <span class="inline-flex items-center px-3 py-2 text-sm font-semibold text-slate-900 dark:text-white">
+            Page {{ currentPage }}
+          </span>
+          <button
+            :disabled="!hasMoreRuns"
             @click="changePage(currentPage + 1)"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            :class="!hasMoreRuns ? 'text-slate-400 bg-slate-100 dark:bg-slate-800' : 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700'"
           >
             Next
-          </Button>
+            <ChevronRightIcon class="h-4 w-4" />
+          </button>
         </div>
-        <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
-          <div>
-            <p class="text-sm text-slate-700 dark:text-slate-300">
-              Showing page <span class="font-medium">{{ currentPage }}</span>
-            </p>
-          </div>
-          <div>
-            <nav class="isolate inline-flex -space-x-px rounded-md shadow-sm" aria-label="Pagination">
-              <button
-                @click="changePage(currentPage - 1)"
-                :disabled="currentPage === 1"
-                class="relative inline-flex items-center rounded-l-md px-2 py-2 text-slate-400 ring-1 ring-inset ring-slate-300 dark:ring-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 focus:z-20 focus:outline-offset-0 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <span class="sr-only">Previous</span>
-                <ArrowLeftIcon class="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button
-                @click="changePage(currentPage + 1)"
-                :disabled="!hasMoreRuns"
-                class="relative inline-flex items-center rounded-r-md px-2 py-2 text-slate-400 ring-1 ring-inset ring-slate-300 dark:ring-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 focus:z-20 focus:outline-offset-0 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <span class="sr-only">Next</span>
-                <ArrowRightIcon class="h-4 w-4" aria-hidden="true" />
-              </button>
-            </nav>
+
+        <!-- Desktop pagination -->
+        <div class="hidden sm:flex sm:items-center sm:justify-between">
+          <p class="text-sm text-slate-500 dark:text-slate-400">
+            Page <span class="font-semibold text-slate-900 dark:text-white">{{ currentPage }}</span>
+          </p>
+          <div class="flex items-center gap-2">
+            <button
+              @click="changePage(currentPage - 1)"
+              :disabled="currentPage === 1"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium border transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
+              :class="currentPage === 1
+                ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-600 bg-slate-50 dark:bg-slate-800/50'
+                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-900/20 hover:border-purple-300 dark:hover:border-purple-700 hover:text-purple-700 dark:hover:text-purple-400'"
+            >
+              <ChevronLeftIcon class="h-4 w-4" />
+              Previous
+            </button>
+            <div class="flex items-center justify-center min-w-[2.5rem] h-9 px-3 rounded-lg bg-purple-50 dark:bg-purple-900/30 border border-purple-200 dark:border-purple-800">
+              <span class="text-sm font-bold text-purple-700 dark:text-purple-400">{{ currentPage }}</span>
+            </div>
+            <button
+              @click="changePage(currentPage + 1)"
+              :disabled="!hasMoreRuns"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium border transition-all duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
+              :class="!hasMoreRuns
+                ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-600 bg-slate-50 dark:bg-slate-800/50'
+                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-900/20 hover:border-purple-300 dark:hover:border-purple-700 hover:text-purple-700 dark:hover:text-purple-400'"
+            >
+              Next
+              <ChevronRightIcon class="h-4 w-4" />
+            </button>
           </div>
         </div>
       </div>
@@ -1176,6 +1191,7 @@ import {
   XMarkIcon,
   ArrowPathIcon,
   ChevronRightIcon,
+  ChevronLeftIcon,
   ChevronDownIcon,
   GlobeAltIcon,
   CommandLineIcon,

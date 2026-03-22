@@ -3,8 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 const routes = [
   {
     path: '/',
-    name: 'Dashboard',
-    component: () => import('../views/DashboardView.vue'),
+    redirect: '/test-projects',
   },
   {
     path: '/test-projects',
@@ -20,7 +19,7 @@ const routes = [
   // Catch-all redirect
   {
     path: '/:pathMatch(.*)*',
-    redirect: '/',
+    redirect: '/test-projects',
   },
 ]
 
