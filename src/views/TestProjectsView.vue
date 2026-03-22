@@ -11,6 +11,12 @@
           placeholder="Search projects..."
           class="w-64"
         />
+        <Button v-if="canCreateTest" variant="secondary" @click="showGitHubImportModal = true">
+          <template #icon>
+            <ArrowDownTrayIcon class="h-4 w-4" />
+          </template>
+          Import from GitHub
+        </Button>
         <Button v-if="canCreateTest" variant="primary" @click="showCreateModal = true">
           <template #icon>
             <PlusIcon class="h-4 w-4" />
@@ -408,6 +414,235 @@
         </div>
       </Dialog>
     </TransitionRoot>
+
+    <!-- GitHub Import Modal -->
+    <TransitionRoot as="template" :show="showGitHubImportModal">
+      <Dialog as="div" class="relative z-50" @close="showGitHubImportModal = false">
+        <TransitionChild
+          as="template"
+          enter="ease-out duration-300"
+          enter-from="opacity-0"
+          enter-to="opacity-100"
+          leave="ease-in duration-200"
+          leave-from="opacity-100"
+          leave-to="opacity-0"
+        >
+          <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" />
+        </TransitionChild>
+
+        <div class="fixed inset-0 z-10 overflow-y-auto">
+          <div class="flex min-h-full items-end justify-center p-4 text-center sm:items-center sm:p-0">
+            <TransitionChild
+              as="template"
+              enter="ease-out duration-300"
+              enter-from="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+              enter-to="opacity-100 translate-y-0 sm:scale-100"
+              leave="ease-in duration-200"
+              leave-from="opacity-100 translate-y-0 sm:scale-100"
+              leave-to="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+            >
+              <DialogPanel class="relative transform overflow-hidden rounded-2xl bg-white dark:bg-slate-800 text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-xl">
+                <!-- Modal Header -->
+                <div class="bg-gradient-to-r from-slate-800 via-slate-700 to-slate-800 px-6 py-8">
+                  <div class="flex items-center gap-4">
+                    <div class="flex h-14 w-14 items-center justify-center rounded-xl bg-white/10 backdrop-blur-sm">
+                      <svg class="h-7 w-7 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 0C5.374 0 0 5.373 0 12c0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23A11.509 11.509 0 0112 5.803c1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576C20.566 21.797 24 17.3 24 12c0-6.627-5.373-12-12-12z"/>
+                      </svg>
+                    </div>
+                    <div>
+                      <DialogTitle as="h3" class="text-xl font-semibold text-white">
+                        Import from GitHub
+                      </DialogTitle>
+                      <p class="mt-1 text-sm text-slate-300">
+                        Paste a GitHub repo link to import Playwright tests
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Modal Body -->
+                <form @submit.prevent="importFromGitHub" class="px-6 py-6">
+                  <div class="space-y-5">
+                    <!-- Repository URL -->
+                    <div>
+                      <label for="repoUrl" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                        Repository URL <span class="text-red-500">*</span>
+                      </label>
+                      <div class="relative">
+                        <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                          <LinkIcon class="h-4 w-4 text-slate-400" />
+                        </div>
+                        <input
+                          type="text"
+                          id="repoUrl"
+                          v-model="githubImport.repoUrl"
+                          required
+                          class="block w-full rounded-lg border-0 py-2.5 pl-10 pr-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-purple-500"
+                          placeholder="https://github.com/user/playwright-tests"
+                        />
+                      </div>
+                      <p class="mt-1.5 text-xs text-slate-500">Supports public repositories. Paste the full GitHub URL.</p>
+                    </div>
+
+                    <!-- Project Name (optional) -->
+                    <div>
+                      <label for="ghProjectName" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                        Project Name
+                        <span class="text-xs text-slate-400 ml-1">(optional, defaults to repo name)</span>
+                      </label>
+                      <div class="relative">
+                        <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                          <FolderIcon class="h-4 w-4 text-slate-400" />
+                        </div>
+                        <input
+                          type="text"
+                          id="ghProjectName"
+                          v-model="githubImport.projectName"
+                          class="block w-full rounded-lg border-0 py-2.5 pl-10 pr-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-purple-500"
+                          placeholder="My Playwright Tests"
+                        />
+                      </div>
+                    </div>
+
+                    <!-- Base URL (optional) -->
+                    <div>
+                      <label for="ghBaseUrl" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                        Base URL
+                        <span class="text-xs text-slate-400 ml-1">(optional, auto-detected from config)</span>
+                      </label>
+                      <div class="relative">
+                        <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                          <GlobeAltIcon class="h-4 w-4 text-slate-400" />
+                        </div>
+                        <input
+                          type="text"
+                          id="ghBaseUrl"
+                          v-model="githubImport.baseUrl"
+                          class="block w-full rounded-lg border-0 py-2.5 pl-10 pr-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-purple-500"
+                          placeholder="https://example.com"
+                        />
+                      </div>
+                    </div>
+
+                    <!-- Import Status -->
+                    <div v-if="githubImporting" class="rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-4">
+                      <div class="flex items-center gap-3">
+                        <svg class="animate-spin h-5 w-5 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <div>
+                          <p class="text-sm font-medium text-blue-700 dark:text-blue-300">{{ githubImportStatus }}</p>
+                          <p class="text-xs text-blue-600/70 dark:text-blue-400/70 mt-0.5">This may take a moment for large repositories</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Import Result -->
+                    <div v-if="githubImportResult" class="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 p-4">
+                      <div class="flex items-center gap-2 mb-3">
+                        <CheckCircleIcon class="h-5 w-5 text-emerald-600" />
+                        <p class="text-sm font-medium text-emerald-700 dark:text-emerald-300">Import Successful!</p>
+                      </div>
+                      <div class="grid grid-cols-2 gap-2 text-sm">
+                        <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                          <FolderIcon class="h-3.5 w-3.5" />
+                          <span>{{ githubImportResult.files }} files scanned</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                          <BeakerIcon class="h-3.5 w-3.5" />
+                          <span>{{ githubImportResult.suites }} test suites</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                          <DocumentTextIcon class="h-3.5 w-3.5" />
+                          <span>{{ githubImportResult.test_cases }} test cases</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                          <CommandLineIcon class="h-3.5 w-3.5" />
+                          <span>{{ githubImportResult.steps }} test steps</span>
+                        </div>
+                      </div>
+                      <div v-if="githubImportResult.config_found" class="mt-2 flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                        <CheckCircleIcon class="h-3.5 w-3.5" />
+                        Playwright config detected ({{ githubImportResult.language }})
+                      </div>
+                      <div v-if="githubImportResult.errors?.length" class="mt-3 border-t border-emerald-200 dark:border-emerald-800 pt-2">
+                        <p class="text-xs font-medium text-amber-600 dark:text-amber-400 mb-1">Warnings:</p>
+                        <ul class="text-xs text-amber-600/80 dark:text-amber-400/80 space-y-0.5">
+                          <li v-for="(err, i) in githubImportResult.errors.slice(0, 5)" :key="i">• {{ err }}</li>
+                          <li v-if="githubImportResult.errors.length > 5">...and {{ githubImportResult.errors.length - 5 }} more</li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <!-- Import Error -->
+                    <div v-if="githubImportError" class="rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-4">
+                      <div class="flex items-center gap-2">
+                        <XCircleIcon class="h-5 w-5 text-red-600" />
+                        <p class="text-sm font-medium text-red-700 dark:text-red-300">{{ githubImportError }}</p>
+                      </div>
+                    </div>
+
+                    <!-- How it works -->
+                    <div v-if="!githubImportResult && !githubImporting" class="rounded-xl bg-gradient-to-br from-slate-50 to-purple-50 dark:from-slate-900 dark:to-purple-900/20 p-4 border border-slate-200/50 dark:border-slate-700">
+                      <h4 class="text-sm font-medium text-slate-900 dark:text-white mb-3">How it works</h4>
+                      <div class="space-y-2">
+                        <div class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                          <span class="flex h-5 w-5 items-center justify-center rounded-full bg-purple-100 dark:bg-purple-900/50 text-xs font-medium text-purple-600 dark:text-purple-400">1</span>
+                          Clones the repository and detects Playwright config
+                        </div>
+                        <div class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                          <span class="flex h-5 w-5 items-center justify-center rounded-full bg-purple-100 dark:bg-purple-900/50 text-xs font-medium text-purple-600 dark:text-purple-400">2</span>
+                          Scans for test files (.spec.ts, .test.ts, .spec.js, .test.js)
+                        </div>
+                        <div class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                          <span class="flex h-5 w-5 items-center justify-center rounded-full bg-purple-100 dark:bg-purple-900/50 text-xs font-medium text-purple-600 dark:text-purple-400">3</span>
+                          Parses test suites, cases, and steps into Assure format
+                        </div>
+                        <div class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                          <span class="flex h-5 w-5 items-center justify-center rounded-full bg-purple-100 dark:bg-purple-900/50 text-xs font-medium text-purple-600 dark:text-purple-400">4</span>
+                          Creates a fully configured Assure project automatically
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Modal Footer -->
+                  <div class="mt-6 flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+                    <Button variant="secondary" @click="closeGitHubImportModal">
+                      {{ githubImportResult ? 'Close' : 'Cancel' }}
+                    </Button>
+                    <Button
+                      v-if="githubImportResult"
+                      variant="purple"
+                      @click="goToImportedProject"
+                    >
+                      <template #icon>
+                        <ArrowRightIcon class="h-4 w-4" />
+                      </template>
+                      Open Project
+                    </Button>
+                    <Button
+                      v-else
+                      variant="purple"
+                      type="submit"
+                      :loading="githubImporting"
+                      :disabled="!githubImport.repoUrl"
+                    >
+                      <template #icon v-if="!githubImporting">
+                        <ArrowDownTrayIcon class="h-4 w-4" />
+                      </template>
+                      {{ githubImporting ? 'Importing...' : 'Import Repository' }}
+                    </Button>
+                  </div>
+                </form>
+              </DialogPanel>
+            </TransitionChild>
+          </div>
+        </div>
+      </Dialog>
+    </TransitionRoot>
   </div>
 </template>
 
@@ -428,6 +663,9 @@ import {
   ArrowTrendingUpIcon,
   TrashIcon,
   ExclamationTriangleIcon,
+  ArrowDownTrayIcon,
+  LinkIcon,
+  ArrowRightIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, SearchInput, EmptyState, LoadingSpinner } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
@@ -449,6 +687,18 @@ const creating = ref(false)
 const deleting = ref(false)
 const searchQuery = ref('')
 const projectToDelete = ref(null)
+
+// GitHub import state
+const showGitHubImportModal = ref(false)
+const githubImporting = ref(false)
+const githubImportStatus = ref('')
+const githubImportResult = ref(null)
+const githubImportError = ref('')
+const githubImport = ref({
+  repoUrl: '',
+  projectName: '',
+  baseUrl: '',
+})
 
 const newProject = ref({
   name: '',
@@ -528,6 +778,47 @@ const deleteProject = async () => {
   } finally {
     deleting.value = false
   }
+}
+
+// GitHub import methods
+const importFromGitHub = async () => {
+  if (!githubImport.value.repoUrl) return
+
+  githubImporting.value = true
+  githubImportError.value = ''
+  githubImportResult.value = null
+  githubImportStatus.value = 'Cloning repository and scanning for Playwright tests...'
+
+  try {
+    const result = await assureApi.importFromGitHub(
+      githubImport.value.repoUrl,
+      githubImport.value.projectName,
+      githubImport.value.baseUrl
+    )
+    githubImportResult.value = result
+    // Refresh projects list
+    await fetchProjects()
+  } catch (error) {
+    console.error('GitHub import failed:', error)
+    githubImportError.value = error.message || 'Failed to import from GitHub'
+  } finally {
+    githubImporting.value = false
+    githubImportStatus.value = ''
+  }
+}
+
+const closeGitHubImportModal = () => {
+  showGitHubImportModal.value = false
+  githubImportResult.value = null
+  githubImportError.value = ''
+  githubImport.value = { repoUrl: '', projectName: '', baseUrl: '' }
+}
+
+const goToImportedProject = () => {
+  if (githubImportResult.value?.project?.id) {
+    router.push(`/test-projects/${githubImportResult.value.project.id}`)
+  }
+  closeGitHubImportModal()
 }
 
 onMounted(() => {

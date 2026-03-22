@@ -214,6 +214,13 @@ class AssureAPI {
     })
   }
 
+  async importFromGitHub(repoUrl, projectName = '', baseUrl = '') {
+    return this.request('/import/github', {
+      method: 'POST',
+      body: JSON.stringify({ repo_url: repoUrl, project_name: projectName, base_url: baseUrl }),
+    })
+  }
+
   // ===== Test Runs =====
   async listTestRuns(projectId, page = 1, limit = 10) {
     const params = new URLSearchParams({ page, limit })
