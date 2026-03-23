@@ -336,18 +336,21 @@
                           <Badge v-if="testCase.test_type === 'component'" variant="warning" title="Reusable validation block — no navigation or actions. Cannot replay independently.">
                             component
                           </Badge>
+                          <Badge v-else-if="testCase.test_type === 'api'" variant="info" title="API-only test — uses HTTP requests, not browser UI actions.">
+                            api
+                          </Badge>
                           <!-- Action buttons -->
                           <button
                             @click.stop="executeTestCase(testCase)"
-                            :disabled="testCase.test_type === 'component' || executingAutonomous !== null || executingTestCase === testCase.id"
+                            :disabled="testCase.test_type === 'component' || testCase.test_type === 'api' || executingAutonomous !== null || executingTestCase === testCase.id"
                             :class="[
                               'p-1.5 rounded-lg transition-colors',
                               executingTestCase === testCase.id ? 'bg-emerald-100 text-emerald-600 animate-pulse' :
-                              testCase.test_type === 'component' ? 'text-slate-300 cursor-not-allowed' :
+                              (testCase.test_type === 'component' || testCase.test_type === 'api') ? 'text-slate-300 cursor-not-allowed' :
                               executingAutonomous !== null ? 'text-slate-300 cursor-not-allowed' :
                               'hover:bg-emerald-100 text-slate-500 hover:text-emerald-600'
                             ]"
-                            :title="testCase.test_type === 'component' ? 'Cannot run — assertion-only component' : 'Run Test'"
+                            :title="testCase.test_type === 'component' ? 'Cannot run — assertion-only component' : testCase.test_type === 'api' ? 'Cannot run — API test (no browser UI)' : 'Run Test'"
                           >
                             <ArrowPathIcon v-if="executingTestCase === testCase.id" class="h-4 w-4 animate-spin" />
                             <PlayIcon v-else class="h-4 w-4" />
