@@ -333,17 +333,21 @@
                         <div class="flex items-center gap-2 ml-4">
                           <Badge variant="purple" :leading-icon="BoltIcon">{{ testCase.steps?.length || 0 }} steps</Badge>
                           <Badge :variant="getPriorityVariant(testCase.priority)">{{ testCase.priority }}</Badge>
+                          <Badge v-if="testCase.test_type === 'component'" variant="warning" title="Reusable validation block — no navigation or actions. Cannot replay independently.">
+                            component
+                          </Badge>
                           <!-- Action buttons -->
                           <button
                             @click.stop="executeTestCase(testCase)"
-                            :disabled="executingAutonomous !== null || executingTestCase === testCase.id"
+                            :disabled="testCase.test_type === 'component' || executingAutonomous !== null || executingTestCase === testCase.id"
                             :class="[
                               'p-1.5 rounded-lg transition-colors',
                               executingTestCase === testCase.id ? 'bg-emerald-100 text-emerald-600 animate-pulse' :
+                              testCase.test_type === 'component' ? 'text-slate-300 cursor-not-allowed' :
                               executingAutonomous !== null ? 'text-slate-300 cursor-not-allowed' :
                               'hover:bg-emerald-100 text-slate-500 hover:text-emerald-600'
                             ]"
-                            title="Run Test"
+                            :title="testCase.test_type === 'component' ? 'Cannot run — assertion-only component' : 'Run Test'"
                           >
                             <ArrowPathIcon v-if="executingTestCase === testCase.id" class="h-4 w-4 animate-spin" />
                             <PlayIcon v-else class="h-4 w-4" />
