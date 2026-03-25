@@ -8,7 +8,7 @@
       </div>
       <div class="flex items-center gap-1.5">
         <button
-          v-if="browserType !== 'headless'"
+          v-if="browserType !== 'headless' || isAPITestCase"
           @click="replayNextStep"
           :disabled="replaying || localSteps.length === 0"
           class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -18,7 +18,7 @@
           {{ stepByStepLabel }}
         </button>
         <button
-          v-if="stepByStepIdx !== null && browserType !== 'headless'"
+          v-if="stepByStepIdx !== null && (browserType !== 'headless' || isAPITestCase)"
           @click="resetStepByStep"
           class="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded-md bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 transition-colors"
           title="Reset step-by-step replay"
@@ -91,6 +91,34 @@
       </div>
     </div>
 
+    <!-- Auth / Missing Variables Warning Banner -->
+    <div v-if="authWarning" class="bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg px-4 py-3">
+      <div class="flex items-start gap-3">
+        <ShieldExclamationIcon class="h-5 w-5 text-amber-500 flex-shrink-0 mt-0.5" />
+        <div class="flex-1 min-w-0">
+          <p class="text-sm font-semibold text-amber-700 dark:text-amber-300">
+            {{ authWarning.hasAuth ? 'Authentication required for this API test' : 'Missing variables for this API test' }}
+          </p>
+          <p class="text-xs text-amber-600 dark:text-amber-400 mt-1">
+            The following runtime variables must be configured before execution:
+          </p>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            <span v-for="v in authWarning.missingVars" :key="v" class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-mono font-medium rounded-md"
+              :class="authWarning.varTypes[v] === 'secret' ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'">
+              <KeyIcon v-if="authWarning.varTypes[v] === 'secret'" class="h-3 w-3" />
+              {{ v }}
+            </span>
+          </div>
+          <p class="text-xs text-amber-500 dark:text-amber-500 mt-2">
+            Configure these in the Variables &amp; Environments panel, then retry.
+          </p>
+        </div>
+        <button @click="authWarning = null" class="text-amber-400 hover:text-amber-600 p-1">
+          <XMarkIcon class="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+
     <!-- Step-by-Step Paused Indicator -->
     <div v-if="stepByStepIdx !== null && !replaying && failedStepIdx === null && !unsavedStepChanges" class="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg px-4 py-2">
       <div class="flex items-center gap-3">
@@ -100,6 +128,13 @@
         <button @click="resetStepByStep" class="ml-auto text-xs text-emerald-600 hover:text-emerald-800">Reset</button>
       </div>
     </div>
+
+    <!-- Variables & Auth Panel -->
+    <VariablesPanel
+      v-if="isAPITestCase"
+      :project-id="projectId || testCase?.project_id || ''"
+      :test-case-id="testCase?.id || ''"
+    />
 
     <!-- Step Failed Indicator -->
     <div v-if="failedStepIdx !== null && !replaying" class="bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-800 rounded-lg px-4 py-3">
@@ -189,9 +224,8 @@
 
     <!-- Steps List -->
     <div class="space-y-1.5">
+      <template v-for="(step, idx) in localSteps" :key="step._key || idx">
       <div
-        v-for="(step, idx) in localSteps"
-        :key="step._key || idx"
         draggable="true"
         @dragstart="onDragStart(idx, $event)"
         @dragover.prevent="onDragOver(idx, $event)"
@@ -230,8 +264,24 @@
         <div class="flex-1 min-w-0">
           <!-- View Mode -->
           <template v-if="editingStep !== idx">
-            <p class="text-sm font-medium text-slate-900 dark:text-white">{{ step.description || step.action || 'Step ' + (idx + 1) }}</p>
-            <div class="flex flex-wrap items-center gap-2 mt-1">
+            <p class="text-sm font-medium" :class="step.type === 'unresolved_helper' || step.type === 'helper_call' ? 'text-red-600 dark:text-red-400' : step.metadata?.ai_expanded ? 'text-violet-600 dark:text-violet-400' : 'text-slate-900 dark:text-white'">{{ step.description || step.action || 'Step ' + (idx + 1) }}</p>
+            <!-- Unresolved helper warning banner -->
+            <div v-if="step.type === 'unresolved_helper' || step.type === 'helper_call'" class="mt-1 flex items-start gap-1.5 text-[11px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded px-2 py-1.5">
+              <ExclamationTriangleIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">Helper unresolved: {{ step.action }}()</p>
+                <p class="text-red-500 dark:text-red-400/80 mt-0.5">{{ step.metadata?.import_note || 'Edit this step to replace it with concrete actions (fill, click, etc.).' }}</p>
+              </div>
+            </div>
+            <!-- AI-expanded step info banner -->
+            <div v-else-if="step.metadata?.ai_expanded" class="mt-1 flex items-start gap-1.5 text-[11px] text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-900/20 border border-violet-200 dark:border-violet-800 rounded px-2 py-1.5">
+              <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">AI-expanded from {{ step.metadata.ai_source }}</p>
+                <p class="text-violet-500 dark:text-violet-400/80 mt-0.5">Confidence: {{ step.metadata.ai_confidence }}% — Review this step to verify correctness.</p>
+              </div>
+            </div>
+            <div v-else class="flex flex-wrap items-center gap-2 mt-1">
               <span :class="[
                 'inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
                 actionBadgeClass(step.action || step.type)
@@ -247,6 +297,19 @@
               <span v-if="step.value" class="text-xs text-slate-400 truncate max-w-[200px]" :title="step.value">
                 = "{{ step.value }}"
               </span>
+            </div>
+            <!-- Assertion metadata: expandable matcher expression -->
+            <div v-if="step.metadata?.matcher_expression" class="mt-1">
+              <button
+                @click="step._showMatcher = !step._showMatcher"
+                class="inline-flex items-center gap-1 text-[10px] text-orange-500 hover:text-orange-600 dark:text-orange-400 dark:hover:text-orange-300 font-medium transition-colors"
+              >
+                <ChevronRightIcon class="h-3 w-3 transition-transform" :class="{ 'rotate-90': step._showMatcher }" />
+                Playwright expression
+              </button>
+              <p v-if="step._showMatcher" class="mt-0.5 text-[11px] font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 rounded px-2 py-1 break-all">
+                {{ step.metadata.matcher_expression }}
+              </p>
             </div>
           </template>
 
@@ -299,8 +362,11 @@
           </template>
         </div>
 
-        <!-- Action Buttons (visible on hover or when not editing) -->
-        <div v-if="editingStep !== idx" class="flex-shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+        <!-- Action Buttons (visible on hover, or always when replay results exist) -->
+        <div v-if="editingStep !== idx" :class="['flex-shrink-0 flex items-center gap-0.5 transition-opacity', stepReplayResults[idx] ? 'opacity-100' : 'opacity-0 group-hover:opacity-100']">
+          <button v-if="stepReplayResults[idx]" @click="expandedReplayStep = expandedReplayStep === idx ? null : idx" class="p-1.5 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/40 text-teal-500 hover:text-teal-700 transition-colors" :title="expandedReplayStep === idx ? 'Hide response' : 'Show response'">
+            <EyeIcon class="h-3.5 w-3.5" />
+          </button>
           <button @click="startEditStep(idx)" class="p-1.5 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40 text-slate-400 hover:text-blue-600 transition-colors" title="Edit step">
             <PencilSquareIcon class="h-3.5 w-3.5" />
           </button>
@@ -309,6 +375,48 @@
           </button>
         </div>
       </div>
+      <!-- API Replay Response Panel -->
+      <div v-if="expandedReplayStep === idx && stepReplayResults[idx]" class="ml-10 mt-1 mb-1 border border-teal-200 dark:border-teal-800 rounded-lg overflow-hidden bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
+        <!-- API Error Banner -->
+        <div v-if="stepReplayResults[idx].api_error_message" class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-md px-3 py-2">
+          <p class="text-xs font-medium text-amber-700 dark:text-amber-300">{{ stepReplayResults[idx].api_error_message }}</p>
+        </div>
+        <!-- Assertion Error Banner -->
+        <div v-if="stepReplayResults[idx].error && stepReplayResults[idx].error_type === 'assertion_error'" class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 rounded-md px-3 py-2">
+          <p class="text-xs font-medium text-red-700 dark:text-red-300">{{ stepReplayResults[idx].error }}</p>
+        </div>
+        <div v-if="stepReplayResults[idx].request" class="space-y-1">
+          <p class="text-[10px] font-semibold text-teal-600 dark:text-teal-400 uppercase tracking-wider">Request</p>
+          <div class="flex items-center gap-2">
+            <span class="inline-flex px-1.5 py-0.5 rounded text-xs font-bold uppercase bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">{{ stepReplayResults[idx].request.method }}</span>
+            <span class="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">{{ stepReplayResults[idx].request.url }}</span>
+          </div>
+          <div v-if="stepReplayResults[idx].request.headers && Object.keys(stepReplayResults[idx].request.headers).length > 0" class="mt-1">
+            <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-0.5">Headers</p>
+            <div class="text-xs font-mono text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-900 p-2 rounded border border-slate-200 dark:border-slate-700 max-h-24 overflow-y-auto">
+              <div v-for="(val, key) in stepReplayResults[idx].request.headers" :key="key" class="flex gap-2">
+                <span class="text-slate-500 dark:text-slate-500">{{ key }}:</span>
+                <span class="break-all">{{ val }}</span>
+              </div>
+            </div>
+          </div>
+          <pre v-if="stepReplayResults[idx].request.body" class="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 p-2 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto font-mono whitespace-pre-wrap max-h-32 overflow-y-auto">{{ formatJsonBody(stepReplayResults[idx].request.body) }}</pre>
+        </div>
+        <div v-if="stepReplayResults[idx].response" class="space-y-1">
+          <p class="text-[10px] font-semibold text-teal-600 dark:text-teal-400 uppercase tracking-wider">Response</p>
+          <div class="flex items-center gap-3">
+            <span :class="[
+              'inline-flex px-1.5 py-0.5 rounded text-xs font-bold',
+              stepReplayResults[idx].response.status_code >= 200 && stepReplayResults[idx].response.status_code < 300 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' :
+              stepReplayResults[idx].response.status_code >= 400 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
+              'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+            ]">{{ stepReplayResults[idx].response.status_code }}</span>
+            <span v-if="stepReplayResults[idx].response.response_time_ms != null" class="text-xs text-slate-500">{{ stepReplayResults[idx].response.response_time_ms }}ms</span>
+          </div>
+          <pre v-if="stepReplayResults[idx].response.body" class="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 p-2 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto font-mono whitespace-pre-wrap max-h-48 overflow-y-auto">{{ formatJsonBody(stepReplayResults[idx].response.body) }}</pre>
+        </div>
+      </div>
+      </template>
     </div>
 
     <!-- Empty State -->
@@ -516,16 +624,30 @@ import {
   VideoCameraIcon,
   ExclamationTriangleIcon,
   Bars3Icon,
+  EyeIcon,
+  ShieldExclamationIcon,
+  KeyIcon,
+  XMarkIcon,
+  ChevronRightIcon,
+  SparklesIcon,
 } from '@heroicons/vue/24/outline'
 import { assureApi } from '@/services/assureApi'
+import VariablesPanel from '@/components/VariablesPanel.vue'
 
 const props = defineProps({
   testCase: { type: Object, required: true },
   steps: { type: Array, required: true },
   browserType: { type: String, default: 'local' },
+  projectId: { type: String, default: '' },
 })
 
 const emit = defineEmits(['steps-updated'])
+
+// Check if the test case is an API test (steps have api_* actions or test_type is 'api')
+const isAPITestCase = computed(() => {
+  if (props.testCase?.test_type === 'api') return true
+  return localSteps.value.some(s => s.action?.startsWith('api_'))
+})
 
 // Drag-and-drop state
 const dragIdx = ref(null)
@@ -576,6 +698,9 @@ const stepByStepIdx = ref(null) // null = not started, 0..n-1 = next step index 
 const replaySessionId = ref(null) // browser session ID for step-by-step reuse
 const failedStepIdx = ref(null)   // index of the step that failed during replay
 const failedStepError = ref('')   // error message for the failed step
+const stepReplayResults = ref({}) // map of step index → replay result (request/response)
+const expandedReplayStep = ref(null) // index of step showing expanded API details
+const authWarning = ref(null) // { missingVars: [...], hasAuth: bool, varTypes: {name: type} }
 const pickingElement = ref(false) // true when element picker is active
 const unsavedStepChanges = ref(false) // true when a step was modified (pick/edit) but not saved yet
 let pickPollTimer = null
@@ -755,8 +880,20 @@ async function replaySingleStep(idx) {
   replaying.value = true
   replayProgress.value = 0
   replayingStepIdx.value = idx
+  authWarning.value = null
   try {
-    await assureApi.replayTestSteps(props.testCase.id, idx, idx, props.browserType)
+    const result = await assureApi.replayTestSteps(props.testCase.id, idx, idx, props.browserType)
+    // Handle blocked status (missing variables)
+    if (result?.status === 'blocked' && result?.validation) {
+      showAuthWarning(result.validation)
+      return
+    }
+    // Capture step result data (request/response) for API steps
+    const stepData = result?.steps?.[0]
+    if (stepData && (stepData.request || stepData.response)) {
+      stepReplayResults.value = { ...stepReplayResults.value, [idx]: stepData }
+      expandedReplayStep.value = idx
+    }
     replayProgress.value = 100
   } catch (err) {
     saveError.value = 'Replay failed: ' + err.message
@@ -790,6 +927,7 @@ async function replayNextStep() {
   // Clear previous failure state
   failedStepIdx.value = null
   failedStepError.value = ''
+  authWarning.value = null
   try {
     const result = await assureApi.replayTestSteps(
       props.testCase.id, idx, idx, props.browserType,
@@ -798,9 +936,21 @@ async function replayNextStep() {
         keepSession: !isLastStep,  // keep session alive unless it's the last step
       }
     )
+    // Handle blocked status (missing variables)
+    if (result?.status === 'blocked' && result?.validation) {
+      showAuthWarning(result.validation)
+      return
+    }
     // Store session ID for reuse in subsequent steps
     if (result?.session_id) {
       replaySessionId.value = result.session_id
+    }
+    // Capture step result data (request/response) for API steps
+    const stepData = result?.steps?.[0]
+    if (stepData && (stepData.request || stepData.response)) {
+      stepReplayResults.value = { ...stepReplayResults.value, [idx]: stepData }
+      // Auto-expand to show the response
+      expandedReplayStep.value = idx
     }
     // Check if the step actually failed
     if (result?.status === 'failed' || result?.failed_steps > 0) {
@@ -1043,14 +1193,44 @@ async function stopRecording() {
 
 // Style helper
 function actionBadgeClass(action) {
-  switch ((action || '').toLowerCase()) {
+  const a = (action || '').toLowerCase()
+  if (a.startsWith('api_')) return 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300'
+  if (a.startsWith('assert')) return 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300'
+  if (a === 'unresolved_helper' || a === 'helper_call') return 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+  switch (a) {
     case 'click': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
     case 'type': case 'fill': return 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
     case 'navigate': return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
     case 'scroll': return 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300'
     case 'wait': return 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
-    case 'assert': return 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
     default: return 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
+  }
+}
+
+function formatJsonBody(body) {
+  if (!body) return ''
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2)
+  } catch {
+    return body
+  }
+}
+
+function showAuthWarning(validation) {
+  const varTypes = {}
+  if (validation.unresolved_vars) {
+    for (const v of validation.unresolved_vars) {
+      varTypes[v.name] = v.var_type || 'string'
+    }
+  }
+  const hasAuth = (validation.missing_vars || []).some(name => {
+    const t = varTypes[name]
+    return t === 'secret'
+  })
+  authWarning.value = {
+    missingVars: validation.missing_vars || [],
+    hasAuth,
+    varTypes,
   }
 }
 </script>

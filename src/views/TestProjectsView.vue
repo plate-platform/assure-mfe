@@ -452,11 +452,22 @@
                     </div>
                     <div>
                       <DialogTitle as="h3" class="text-xl font-semibold text-white">
-                        Import from GitHub
+                        {{ importStep === 'configure' ? 'Configure Variables' : 'Import from GitHub' }}
                       </DialogTitle>
                       <p class="mt-1 text-sm text-slate-300">
-                        Paste a GitHub repo link to import Playwright tests
+                        {{ importStep === 'configure' ? 'Set up detected variables for your imported tests' : 'Paste a GitHub repo link to import Playwright tests' }}
                       </p>
+                      <!-- Step indicator for configure step -->
+                      <div v-if="importStep === 'configure'" class="mt-3 flex items-center gap-2 text-xs">
+                        <span class="flex items-center gap-1 text-white/60">
+                          <CheckCircleIcon class="h-3.5 w-3.5 text-emerald-400" /> Import Complete
+                        </span>
+                        <span class="text-white/30">&rarr;</span>
+                        <span class="flex items-center gap-1 text-white font-medium">
+                          <span class="flex h-4 w-4 items-center justify-center rounded-full bg-purple-500 text-[10px] font-bold">2</span>
+                          Configure Variables
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -464,6 +475,7 @@
                 <!-- Modal Body -->
                 <form @submit.prevent="importFromGitHub" class="px-6 py-6">
                   <div class="space-y-5">
+                    <template v-if="importStep === 'form'">
                     <!-- Repository URL -->
                     <div>
                       <label for="repoUrl" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
@@ -569,6 +581,10 @@
                           <CheckCircleIcon class="h-3.5 w-3.5" />
                           Playwright config detected ({{ githubImportResult.language }})
                         </div>
+                        <div v-if="partialImportCount > 0" class="mt-2 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                          <ExclamationTriangleIcon class="h-3.5 w-3.5" />
+                          {{ partialImportCount }} test{{ partialImportCount > 1 ? 's' : '' }} partially imported &mdash; some helper methods could not be resolved
+                        </div>
                       </div>
 
                       <!-- Tag Summary -->
@@ -639,6 +655,24 @@
                                     </div>
                                   </div>
                                   <div class="flex items-center gap-2 flex-shrink-0 text-[10px] text-slate-400">
+                                    <span v-if="test.import_status"
+                                      class="px-1.5 py-0 rounded font-medium"
+                                      :class="{
+                                        'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300': test.import_status === 'complete',
+                                        'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300': test.import_status === 'partial',
+                                        'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300': test.import_status === 'needs_review',
+                                      }"
+                                      :title="test.unresolved_helpers?.length ? 'Unresolved: ' + test.unresolved_helpers.join(', ') : ''"
+                                    >{{ test.import_status === 'complete' ? 'Fully Imported' : test.import_status === 'partial' ? 'Partially Imported' : 'Needs Review' }}</span>
+                                    <span v-else-if="test.confidence != null && test.confidence < 100"
+                                      class="px-1.5 py-0 rounded font-medium"
+                                      :class="{
+                                        'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300': test.confidence >= 80,
+                                        'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300': test.confidence >= 50 && test.confidence < 80,
+                                        'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300': test.confidence < 50,
+                                      }"
+                                      :title="test.unresolved_helpers?.length ? 'Unresolved: ' + test.unresolved_helpers.join(', ') : ''"
+                                    >{{ test.confidence }}%</span>
                                     <span>{{ test.step_count }} steps</span>
                                     <span v-if="test.source_line" class="flex items-center gap-0.5">
                                       <CodeBracketIcon class="h-2.5 w-2.5" />L{{ test.source_line }}
@@ -646,6 +680,200 @@
                                   </div>
                                 </div>
                               </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Configure Variables -->
+                      <div v-if="detectedVars.length" class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+                          <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                              <CodeBracketIcon class="h-4 w-4 text-amber-500" />
+                              <p class="text-sm font-medium text-slate-900 dark:text-white">Configure Variables</p>
+                              <span v-if="unresolvedVarCount > 0" class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                                {{ unresolvedVarCount }} required
+                              </span>
+                              <span v-else class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                All configured
+                              </span>
+                            </div>
+                            <button
+                              v-if="unresolvedVarCount > 0"
+                              @click="autoFillSampleValues"
+                              class="text-[11px] text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 font-medium transition-colors"
+                            >
+                              Auto-fill samples
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="divide-y divide-slate-100 dark:divide-slate-700">
+                          <div
+                            v-for="(v, vi) in detectedVars"
+                            :key="v.name"
+                            class="px-4 py-3"
+                          >
+                            <div class="flex items-center gap-3">
+                              <!-- Variable name -->
+                              <div class="flex items-center gap-1.5 min-w-[120px] flex-shrink-0">
+                                <LockClosedIcon v-if="v.var_type === 'secret'" class="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
+                                <GlobeAltIcon v-else-if="v.var_type === 'url'" class="h-3.5 w-3.5 text-blue-500 flex-shrink-0" />
+                                <CodeBracketIcon v-else class="h-3.5 w-3.5 text-slate-400 flex-shrink-0" />
+                                <code class="text-xs font-mono font-medium text-slate-900 dark:text-white">${{ v.name }}</code>
+                              </div>
+
+                              <!-- Value input -->
+                              <div class="flex-1 relative">
+                                <input
+                                  v-if="v.var_type === 'secret'"
+                                  :type="varVisibility[v.name] ? 'text' : 'password'"
+                                  v-model="varValues[v.name]"
+                                  :placeholder="v.editValue ? '' : 'Enter secret value...'"
+                                  class="block w-full rounded-md border-0 py-1.5 px-2.5 pr-8 text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-purple-500 font-mono"
+                                />
+                                <input
+                                  v-else
+                                  type="text"
+                                  v-model="varValues[v.name]"
+                                  :placeholder="v.editValue ? '' : 'Enter value...'"
+                                  class="block w-full rounded-md border-0 py-1.5 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-purple-500 font-mono"
+                                />
+                                <!-- Toggle visibility for secrets -->
+                                <button
+                                  v-if="v.var_type === 'secret'"
+                                  @click="varVisibility[v.name] = !varVisibility[v.name]"
+                                  class="absolute inset-y-0 right-0 flex items-center pr-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                                >
+                                  <EyeIcon v-if="!varVisibility[v.name]" class="h-3.5 w-3.5" />
+                                  <EyeSlashIcon v-else class="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+
+                              <!-- Status badge -->
+                              <div class="flex-shrink-0 w-28 text-right">
+                                <span v-if="varValues[v.name]" class="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                  <CheckCircleIcon class="h-3.5 w-3.5" />
+                                  {{ v.default ? 'Auto-resolved' : 'Configured' }}
+                                </span>
+                                <span v-else class="inline-flex items-center gap-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                  <ExclamationTriangleIcon class="h-3.5 w-3.5" />
+                                  Required
+                                </span>
+                              </div>
+                            </div>
+
+                            <!-- Used by tests -->
+                            <div v-if="v.used_by?.length" class="mt-1.5 pl-5">
+                              <p class="text-[10px] text-slate-400 dark:text-slate-500 mb-0.5">Used in:</p>
+                              <div class="flex flex-wrap gap-1">
+                                <span
+                                  v-for="testName in v.used_by.slice(0, 4)"
+                                  :key="testName"
+                                  class="inline-flex items-center gap-0.5 px-1.5 py-0 rounded text-[10px] bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400"
+                                >
+                                  <BeakerIcon class="h-2.5 w-2.5" />
+                                  {{ testName }}
+                                </span>
+                                <span v-if="v.used_by.length > 4" class="text-[10px] text-slate-400">+{{ v.used_by.length - 4 }} more</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- Save / Run footer -->
+                        <div class="px-4 py-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/30">
+                          <div v-if="unresolvedVarCount > 0" class="flex items-center gap-2 mb-3 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
+                            <ExclamationTriangleIcon class="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
+                            <p class="text-[11px] text-amber-700 dark:text-amber-300">
+                              Cannot run tests &mdash; {{ unresolvedVarCount }} variable{{ unresolvedVarCount > 1 ? 's' : '' }} missing
+                            </p>
+                          </div>
+                          <div class="flex items-center justify-end gap-2">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              :loading="savingVars"
+                              @click="saveVariables"
+                            >
+                              Save Configuration
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Detected Test Data -->
+                      <div v-if="detectedTestDataItems.length" class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+                          <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                              <CircleStackIcon class="h-4 w-4 text-cyan-500" />
+                              <p class="text-sm font-medium text-slate-900 dark:text-white">Detected Test Data</p>
+                              <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300">
+                                {{ detectedTestDataItems.length }} items
+                              </span>
+                            </div>
+                            <button
+                              @click="showTestDataExpanded = !showTestDataExpanded"
+                              class="text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium transition-colors"
+                            >
+                              {{ showTestDataExpanded ? 'Collapse' : 'Expand' }}
+                            </button>
+                          </div>
+                          <!-- Summary row -->
+                          <div v-if="testDataSummary" class="flex flex-wrap gap-2 mt-2">
+                            <span v-if="testDataSummary.runtime_config" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                              <CogIcon class="h-2.5 w-2.5" /> {{ testDataSummary.runtime_config }} config
+                            </span>
+                            <span v-if="testDataSummary.test_inputs" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                              <DocumentTextIcon class="h-2.5 w-2.5" /> {{ testDataSummary.test_inputs }} API inputs
+                            </span>
+                            <span v-if="testDataSummary.ui_inputs" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
+                              <CursorArrowRaysIcon class="h-2.5 w-2.5" /> {{ testDataSummary.ui_inputs }} UI inputs
+                            </span>
+                            <span v-if="testDataSummary.expected_values" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                              <CheckCircleIcon class="h-2.5 w-2.5" /> {{ testDataSummary.expected_values }} assertions
+                            </span>
+                            <span v-if="testDataSummary.unresolved" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                              <ExclamationTriangleIcon class="h-2.5 w-2.5" /> {{ testDataSummary.unresolved }} unresolved
+                            </span>
+                          </div>
+                        </div>
+
+                        <div v-if="showTestDataExpanded" class="divide-y divide-slate-100 dark:divide-slate-700 max-h-80 overflow-y-auto">
+                          <div
+                            v-for="(item, idx) in detectedTestDataItems"
+                            :key="idx"
+                            class="px-4 py-2.5"
+                          >
+                            <div class="flex items-center gap-2">
+                              <!-- Category badge -->
+                              <span
+                                class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium flex-shrink-0"
+                                :class="testDataCategoryClass(item.category)"
+                              >
+                                {{ testDataCategoryLabel(item.category) }}
+                              </span>
+                              <!-- Name -->
+                              <code class="text-xs font-mono font-medium text-slate-900 dark:text-white truncate">{{ item.name }}</code>
+                              <!-- Confidence dot -->
+                              <span
+                                class="h-1.5 w-1.5 rounded-full flex-shrink-0"
+                                :class="{
+                                  'bg-emerald-500': item.confidence === 'high',
+                                  'bg-amber-500': item.confidence === 'medium',
+                                  'bg-red-400': item.confidence === 'low'
+                                }"
+                                :title="item.confidence + ' confidence'"
+                              ></span>
+                              <!-- Unresolved badge -->
+                              <span v-if="!item.resolved" class="text-[10px] text-red-500 dark:text-red-400 flex-shrink-0">unresolved</span>
+                            </div>
+                            <div class="mt-1 pl-0 flex items-center gap-2">
+                              <span v-if="item.value" class="text-[11px] font-mono text-slate-600 dark:text-slate-400 truncate max-w-[300px]" :title="item.value">{{ item.value }}</span>
+                              <span v-else-if="item.expression" class="text-[11px] font-mono text-amber-600 dark:text-amber-400 italic truncate max-w-[300px]" :title="item.expression">{{ item.expression }}</span>
+                              <span class="text-[10px] text-slate-400 dark:text-slate-500 flex-shrink-0">{{ item.usage.replace('_', ' ') }}</span>
                             </div>
                           </div>
                         </div>
@@ -691,15 +919,556 @@
                         </div>
                       </div>
                     </div>
+                    </template>
+
+                    <!-- STEP 2: Guided Variable Configuration -->
+                    <template v-if="importStep === 'configure'">
+                      <!-- Mini Import Summary -->
+                      <div class="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 p-3">
+                        <div class="flex items-center gap-2">
+                          <CheckCircleIcon class="h-4 w-4 text-emerald-600" />
+                          <p class="text-sm font-medium text-emerald-700 dark:text-emerald-300">
+                            Imported {{ githubImportResult?.suites }} suites, {{ githubImportResult?.test_cases }} test cases, {{ githubImportResult?.steps }} steps
+                          </p>
+                        </div>
+                      </div>
+
+                      <!-- Auth Guidance Banner (Issue 5: enhanced with purpose + scopes) -->
+                      <div v-if="groupedVars.secrets.length" class="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-4">
+                        <div class="flex items-start gap-3">
+                          <ShieldCheckIcon class="h-5 w-5 text-amber-500 flex-shrink-0 mt-0.5" />
+                          <div class="flex-1 space-y-2">
+                            <p class="text-sm font-medium text-amber-800 dark:text-amber-200">Authentication Required</p>
+                            <!-- Show specific auth purpose from backend guidance -->
+                            <div v-if="authGuidanceList.length" class="space-y-2">
+                              <div v-for="ag in authGuidanceList" :key="ag.var_name" class="text-xs text-amber-700/90 dark:text-amber-300/90">
+                                <p>{{ ag.purpose }}</p>
+                                <div v-if="ag.create_steps" class="mt-1.5 pl-3 border-l-2 border-amber-300 dark:border-amber-700 space-y-1">
+                                  <p class="font-medium text-amber-800 dark:text-amber-200">Create token:</p>
+                                  <p>{{ ag.create_steps }}</p>
+                                  <div v-if="ag.scopes?.length" class="flex items-center gap-1 flex-wrap mt-1">
+                                    <span class="text-[10px] text-amber-600 dark:text-amber-400 font-medium">Required scopes:</span>
+                                    <span
+                                      v-for="scope in ag.scopes"
+                                      :key="scope"
+                                      class="inline-flex items-center px-1.5 py-0 rounded text-[10px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 font-mono"
+                                    >{{ scope }}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                            <p v-else class="text-xs text-amber-700/80 dark:text-amber-300/80">
+                              We detected {{ groupedVars.secrets.length }} authentication variable{{ groupedVars.secrets.length > 1 ? 's' : '' }} in your tests.
+                              Configure them below to run tests successfully, or skip and set them up later.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Replayability Status (Issue 4) -->
+                      <div v-if="replayability" class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-700">
+                          <div class="flex items-center gap-2">
+                            <PlayIcon class="h-3.5 w-3.5 text-emerald-500" />
+                            <p class="text-[11px] font-medium text-slate-600 dark:text-slate-400 uppercase tracking-wider">Replayability</p>
+                          </div>
+                        </div>
+                        <div class="px-4 py-3 space-y-2">
+                          <div class="flex items-center gap-3 text-xs">
+                            <span v-if="replayability.fully_replayable" class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                              <CheckCircleIcon class="h-3.5 w-3.5" />
+                              <span class="font-medium">{{ replayability.fully_replayable }}</span> Fully replayable
+                            </span>
+                            <span v-if="replayability.needs_config" class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                              <ExclamationTriangleIcon class="h-3.5 w-3.5" />
+                              <span class="font-medium">{{ replayability.needs_config }}</span> Need configuration
+                            </span>
+                            <span v-if="replayability.partial_import" class="inline-flex items-center gap-1 text-red-500 dark:text-red-400">
+                              <ExclamationTriangleIcon class="h-3.5 w-3.5" />
+                              <span class="font-medium">{{ replayability.partial_import }}</span> Partial import
+                            </span>
+                          </div>
+                          <!-- Progress bar -->
+                          <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden flex">
+                            <div v-if="replayability.fully_replayable" class="bg-emerald-500 h-full" :style="{ width: (replayability.fully_replayable / replayability.total * 100) + '%' }"></div>
+                            <div v-if="replayability.needs_config" class="bg-amber-400 h-full" :style="{ width: (replayability.needs_config / replayability.total * 100) + '%' }"></div>
+                            <div v-if="replayability.partial_import" class="bg-red-400 h-full" :style="{ width: (replayability.partial_import / replayability.total * 100) + '%' }"></div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Grouped Variable Configuration -->
+                      <div class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-700">
+                          <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                              <CodeBracketIcon class="h-4 w-4 text-purple-500" />
+                              <p class="text-sm font-medium text-slate-900 dark:text-white">Detected Variables</p>
+                              <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
+                                {{ detectedVars.length }} found
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              v-if="unresolvedVarCount > 0"
+                              @click="autoFillSampleValues"
+                              class="text-[11px] text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 font-medium transition-colors"
+                            >
+                              Auto-fill samples
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="divide-y divide-slate-100 dark:divide-slate-700">
+                          <!-- Auth / Secret Variables Group -->
+                          <template v-if="groupedVars.secrets.length">
+                            <div class="px-4 py-2 bg-amber-50/50 dark:bg-amber-900/10">
+                              <p class="text-[11px] font-medium text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                                <LockClosedIcon class="h-3 w-3" /> Authentication &amp; Secrets
+                              </p>
+                            </div>
+                            <div
+                              v-for="v in groupedVars.secrets"
+                              :key="v.name"
+                              class="px-4 py-3"
+                            >
+                              <div class="flex items-center gap-3">
+                                <div class="flex items-center gap-1.5 min-w-[120px] flex-shrink-0">
+                                  <LockClosedIcon class="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
+                                  <code class="text-xs font-mono font-medium text-slate-900 dark:text-white">${{ v.name }}</code>
+                                  <!-- Alias badge (Issue 1) -->
+                                  <span v-if="getAliasFor(v.name)" class="inline-flex items-center px-1 py-0 rounded text-[9px] font-medium bg-violet-100 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300">alias</span>
+                                </div>
+                                <!-- Alias: show "use primary" selector instead of input -->
+                                <template v-if="getAliasFor(v.name)">
+                                  <div class="flex-1">
+                                    <div class="flex items-center gap-2">
+                                      <label class="flex items-center gap-1.5 cursor-pointer">
+                                        <input type="checkbox" v-model="aliasMapping[v.name]" class="rounded border-slate-300 text-purple-600 focus:ring-purple-500 h-3.5 w-3.5" />
+                                        <span class="text-xs text-slate-600 dark:text-slate-300">
+                                          Use <code class="font-mono text-purple-600 dark:text-purple-400">${{ getAliasFor(v.name).alias_of }}</code>
+                                        </span>
+                                      </label>
+                                    </div>
+                                    <p class="text-[10px] text-slate-400 mt-0.5">{{ getAliasFor(v.name).reason }}</p>
+                                  </div>
+                                </template>
+                                <!-- Normal secret input -->
+                                <template v-else>
+                                  <div class="flex-1 relative">
+                                    <input
+                                      :type="varVisibility[v.name] ? 'text' : 'password'"
+                                      v-model="varValues[v.name]"
+                                      placeholder="Enter secret value..."
+                                      class="block w-full rounded-md border-0 py-1.5 px-2.5 pr-8 text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-purple-500 font-mono"
+                                    />
+                                    <button
+                                      type="button"
+                                      @click="varVisibility[v.name] = !varVisibility[v.name]"
+                                      class="absolute inset-y-0 right-0 flex items-center pr-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                                    >
+                                      <EyeIcon v-if="!varVisibility[v.name]" class="h-3.5 w-3.5" />
+                                      <EyeSlashIcon v-else class="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </template>
+                                <div class="flex-shrink-0 w-24 text-right">
+                                  <span v-if="varValues[v.name] || aliasMapping[v.name]" class="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                    <CheckCircleIcon class="h-3.5 w-3.5" /> {{ aliasMapping[v.name] ? 'Mapped' : 'Configured' }}
+                                  </span>
+                                  <span v-else class="inline-flex items-center gap-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                    <ExclamationTriangleIcon class="h-3.5 w-3.5" /> Required
+                                  </span>
+                                </div>
+                              </div>
+                              <p v-if="!getAliasFor(v.name) && varGuidanceText(v)" class="mt-1 pl-5 text-[11px] text-slate-500 dark:text-slate-400 italic">
+                                {{ varGuidanceText(v) }}
+                              </p>
+                              <div v-if="v.used_by?.length" class="mt-1.5 pl-5">
+                                <div class="flex flex-wrap gap-1">
+                                  <span class="text-[10px] text-slate-400">Used in:</span>
+                                  <span
+                                    v-for="testName in v.used_by.slice(0, 3)"
+                                    :key="testName"
+                                    class="inline-flex items-center gap-0.5 px-1.5 py-0 rounded text-[10px] bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400"
+                                  >
+                                    <BeakerIcon class="h-2.5 w-2.5" />
+                                    {{ testName }}
+                                  </span>
+                                  <span v-if="v.used_by.length > 3" class="text-[10px] text-slate-400">+{{ v.used_by.length - 3 }} more</span>
+                                </div>
+                              </div>
+                            </div>
+                          </template>
+
+                          <!-- URL Variables Group -->
+                          <template v-if="groupedVars.urls.length">
+                            <div class="px-4 py-2 bg-blue-50/50 dark:bg-blue-900/10">
+                              <p class="text-[11px] font-medium text-blue-700 dark:text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
+                                <GlobeAltIcon class="h-3 w-3" /> URLs &amp; Endpoints
+                              </p>
+                            </div>
+                            <div
+                              v-for="v in groupedVars.urls"
+                              :key="v.name"
+                              class="px-4 py-3"
+                            >
+                              <div class="flex items-center gap-3">
+                                <div class="flex items-center gap-1.5 min-w-[120px] flex-shrink-0">
+                                  <GlobeAltIcon class="h-3.5 w-3.5 text-blue-500 flex-shrink-0" />
+                                  <code class="text-xs font-mono font-medium text-slate-900 dark:text-white">${{ v.name }}</code>
+                                </div>
+                                <div class="flex-1">
+                                  <input
+                                    type="text"
+                                    v-model="varValues[v.name]"
+                                    placeholder="Enter URL..."
+                                    class="block w-full rounded-md border-0 py-1.5 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-purple-500 font-mono"
+                                  />
+                                </div>
+                                <div class="flex-shrink-0 w-24 text-right">
+                                  <span v-if="varValues[v.name]" class="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                    <CheckCircleIcon class="h-3.5 w-3.5" /> Configured
+                                  </span>
+                                  <span v-else class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                                    Optional
+                                  </span>
+                                </div>
+                              </div>
+                              <p v-if="varGuidanceText(v)" class="mt-1 pl-5 text-[11px] text-slate-500 dark:text-slate-400 italic">
+                                {{ varGuidanceText(v) }}
+                              </p>
+                            </div>
+                          </template>
+
+                          <!-- String / Other Variables Group -->
+                          <template v-if="groupedVars.strings.length">
+                            <div class="px-4 py-2 bg-slate-50/50 dark:bg-slate-800/50">
+                              <p class="text-[11px] font-medium text-slate-600 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                                <CodeBracketIcon class="h-3 w-3" /> Other Variables
+                              </p>
+                            </div>
+                            <div
+                              v-for="v in groupedVars.strings"
+                              :key="v.name"
+                              class="px-4 py-3"
+                            >
+                              <div class="flex items-center gap-3">
+                                <div class="flex items-center gap-1.5 min-w-[120px] flex-shrink-0">
+                                  <CodeBracketIcon class="h-3.5 w-3.5 text-slate-400 flex-shrink-0" />
+                                  <code class="text-xs font-mono font-medium text-slate-900 dark:text-white">${{ v.name }}</code>
+                                </div>
+                                <div class="flex-1">
+                                  <input
+                                    type="text"
+                                    v-model="varValues[v.name]"
+                                    :placeholder="v.default ? '' : 'Enter value...'"
+                                    class="block w-full rounded-md border-0 py-1.5 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white ring-1 ring-inset ring-slate-200 dark:ring-slate-700 placeholder:text-slate-400 focus:ring-2 focus:ring-purple-500 font-mono"
+                                  />
+                                </div>
+                                <div class="flex-shrink-0 w-24 text-right">
+                                  <span v-if="varValues[v.name]" class="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                    <CheckCircleIcon class="h-3.5 w-3.5" /> {{ v.default ? 'Auto-resolved' : 'Configured' }}
+                                  </span>
+                                  <span v-else class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                                    Optional
+                                  </span>
+                                </div>
+                              </div>
+                              <p v-if="varGuidanceText(v)" class="mt-1 pl-5 text-[11px] text-slate-500 dark:text-slate-400 italic">
+                                {{ varGuidanceText(v) }}
+                              </p>
+                              <div v-if="v.used_by?.length" class="mt-1.5 pl-5">
+                                <div class="flex flex-wrap gap-1">
+                                  <span class="text-[10px] text-slate-400">Used in:</span>
+                                  <span
+                                    v-for="testName in v.used_by.slice(0, 3)"
+                                    :key="testName"
+                                    class="inline-flex items-center gap-0.5 px-1.5 py-0 rounded text-[10px] bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400"
+                                  >
+                                    <BeakerIcon class="h-2.5 w-2.5" />
+                                    {{ testName }}
+                                  </span>
+                                  <span v-if="v.used_by.length > 3" class="text-[10px] text-slate-400">+{{ v.used_by.length - 3 }} more</span>
+                                </div>
+                              </div>
+                            </div>
+                          </template>
+                        </div>
+                      </div>
+
+                      <!-- Derived Headers Info (auto-generated, read-only) -->
+                      <div v-if="derivedHeaders.length" class="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-700">
+                          <div class="flex items-center gap-2">
+                            <ShieldCheckIcon class="h-3.5 w-3.5 text-slate-400" />
+                            <p class="text-[11px] font-medium text-slate-600 dark:text-slate-400 uppercase tracking-wider">Auto-generated Headers</p>
+                          </div>
+                        </div>
+                        <div class="px-4 py-3 space-y-2">
+                          <div
+                            v-for="dh in derivedHeaders"
+                            :key="dh.name"
+                            class="flex items-center gap-2 text-xs"
+                          >
+                            <code class="font-mono text-slate-500 dark:text-slate-400">{{ dh.name }}:</code>
+                            <code class="font-mono text-slate-700 dark:text-slate-300">{{ dh.value }}</code>
+                            <span class="text-[10px] text-slate-400">← from ${{ dh.depends_on }}</span>
+                          </div>
+                          <p class="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+                            These headers are auto-generated at runtime from the secrets above.
+                          </p>
+                        </div>
+                      </div>
+
+                      <!-- Test Data (Issue 3: enhanced with values) -->
+                      <div v-if="classifiedTestData.length || detectedTestDataItems.length" class="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-700">
+                          <div class="flex items-center gap-2">
+                            <CircleStackIcon class="h-3.5 w-3.5 text-blue-400" />
+                            <p class="text-[11px] font-medium text-slate-600 dark:text-slate-400 uppercase tracking-wider">Test Data</p>
+                            <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                              {{ mergedTestData.length }}
+                            </span>
+                          </div>
+                        </div>
+                        <div class="px-4 py-3 space-y-1.5">
+                          <div
+                            v-for="td in mergedTestData.slice(0, 10)"
+                            :key="td.name"
+                            class="text-xs"
+                          >
+                            <div class="flex items-start gap-2">
+                              <code class="font-mono text-slate-600 dark:text-slate-300 flex-shrink-0">{{ td.name }}</code>
+                              <template v-if="td.values?.length">
+                                <div class="flex flex-wrap gap-1">
+                                  <span
+                                    v-for="(val, vi) in td.values.slice(0, 4)"
+                                    :key="vi"
+                                    class="inline-flex items-center px-1.5 py-0 rounded text-[10px] bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 font-mono truncate max-w-[180px]"
+                                  >{{ val }}</span>
+                                  <span v-if="td.values.length > 4" class="text-[10px] text-slate-400">+{{ td.values.length - 4 }} more</span>
+                                </div>
+                              </template>
+                              <template v-else-if="td.default">
+                                <span class="text-slate-400">=</span>
+                                <span class="text-slate-500 dark:text-slate-400 truncate max-w-[200px] font-mono">{{ td.default }}</span>
+                              </template>
+                            </div>
+                            <div v-if="td.used_in?.length" class="mt-0.5 pl-4">
+                              <span class="text-[10px] text-slate-400">Used in: {{ td.used_in.slice(0, 2).join(', ') }}{{ td.used_in.length > 2 ? ` +${td.used_in.length - 2} more` : '' }}</span>
+                            </div>
+                          </div>
+                          <p v-if="mergedTestData.length > 10" class="text-[10px] text-slate-400">+{{ mergedTestData.length - 10 }} more</p>
+                        </div>
+                      </div>
+
+                      <!-- Dynamic Data Patterns (AST-detected) -->
+                      <div v-if="dynamicPatterns.length" class="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-amber-200 dark:border-amber-800/50">
+                          <div class="flex items-center gap-2">
+                            <BoltIcon class="h-3.5 w-3.5 text-amber-500" />
+                            <p class="text-[11px] font-medium text-amber-700 dark:text-amber-400 uppercase tracking-wider">Dynamic Data Patterns</p>
+                            <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                              {{ dynamicPatterns.length }}
+                            </span>
+                          </div>
+                        </div>
+                        <div class="px-4 py-3 space-y-2">
+                          <div
+                            v-for="(dp, i) in dynamicPatterns"
+                            :key="i"
+                            class="flex items-center gap-2 text-xs"
+                          >
+                            <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium"
+                              :class="{
+                                'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300': dp.type === 'faker',
+                                'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300': dp.type === 'uuid' || dp.type === 'nanoid',
+                                'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300': dp.type === 'timestamp',
+                                'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300': dp.type === 'random',
+                              }"
+                            >{{ dp.type }}</span>
+                            <code class="font-mono text-slate-600 dark:text-slate-300">{{ dp.expression }}</code>
+                            <span class="text-[10px] text-amber-500 dark:text-amber-400">→ generated at runtime</span>
+                          </div>
+                          <p class="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
+                            These values are generated dynamically during execution — they are not frozen at import time.
+                          </p>
+                        </div>
+                      </div>
+
+                      <!-- Framework Constructs (Issue 2: reclassified from unresolved) -->
+                      <div v-if="frameworkConstructs.length" class="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-700">
+                          <div class="flex items-center gap-2">
+                            <CodeBracketIcon class="h-3.5 w-3.5 text-indigo-400" />
+                            <p class="text-[11px] font-medium text-slate-600 dark:text-slate-400 uppercase tracking-wider">Framework Expressions Detected</p>
+                          </div>
+                        </div>
+                        <div class="px-4 py-3 space-y-1.5">
+                          <p class="text-[10px] text-slate-500 dark:text-slate-400 mb-2">
+                            Playwright matchers and locators are preserved in assertions:
+                          </p>
+                          <div
+                            v-for="(fc, i) in frameworkConstructs.slice(0, 8)"
+                            :key="i"
+                            class="flex items-center gap-2 text-xs"
+                          >
+                            <span class="inline-flex items-center px-1.5 py-0 rounded text-[10px] font-medium"
+                              :class="{
+                                'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300': fc.kind === 'matcher',
+                                'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300': fc.kind === 'locator',
+                                'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300': fc.kind === 'assertion',
+                              }"
+                            >{{ fc.kind }}</span>
+                            <code class="font-mono text-slate-600 dark:text-slate-300">{{ fc.expression }}</code>
+                          </div>
+                          <p v-if="frameworkConstructs.length > 8" class="text-[10px] text-slate-400">+{{ frameworkConstructs.length - 8 }} more</p>
+                          <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                            These are evaluated during test execution.
+                          </p>
+                        </div>
+                      </div>
+
+                      <!-- True Unresolved Expressions (only if any remain after framework construct filtering) -->
+                      <div v-if="unresolvedExpressions.length" class="rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50 overflow-hidden">
+                        <div class="px-4 py-2.5 border-b border-red-200 dark:border-red-800/50">
+                          <div class="flex items-center gap-2">
+                            <ExclamationTriangleIcon class="h-3.5 w-3.5 text-red-500" />
+                            <p class="text-[11px] font-medium text-red-700 dark:text-red-400 uppercase tracking-wider">Unresolved Expressions</p>
+                            <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                              {{ unresolvedExpressions.length }}
+                            </span>
+                          </div>
+                        </div>
+                        <div class="px-4 py-3 space-y-1.5">
+                          <div
+                            v-for="(ue, i) in unresolvedExpressions.slice(0, 10)"
+                            :key="i"
+                            class="flex items-center gap-2 text-xs"
+                          >
+                            <code class="font-mono text-red-600 dark:text-red-400">{{ ue.expression }}</code>
+                            <span class="text-[10px] text-slate-400">({{ ue.context }})</span>
+                          </div>
+                          <p v-if="unresolvedExpressions.length > 10" class="text-[10px] text-slate-400">+{{ unresolvedExpressions.length - 10 }} more</p>
+                          <p class="text-[10px] text-red-500 dark:text-red-400 mt-1">
+                            These expressions could not be fully resolved. They may need manual review.
+                          </p>
+                        </div>
+                      </div>
+
+                      <!-- Import Details (collapsible) -->
+                      <details class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <summary class="px-4 py-3 cursor-pointer text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors flex items-center gap-2 list-none">
+                          <ChevronRightIcon class="h-3.5 w-3.5 text-slate-400 transition-transform" />
+                          View Import Details
+                        </summary>
+                        <div class="border-t border-slate-200 dark:border-slate-700 p-4 space-y-4">
+                          <!-- Tag Summary -->
+                          <div v-if="githubImportResult?.tag_summary && Object.keys(githubImportResult.tag_summary).length">
+                            <div class="flex items-center gap-2 mb-2">
+                              <TagIcon class="h-3.5 w-3.5 text-purple-500" />
+                              <p class="text-xs font-medium text-slate-900 dark:text-white">Auto-detected Tags</p>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5">
+                              <span
+                                v-for="(count, tag) in githubImportResult.tag_summary"
+                                :key="tag"
+                                :class="tagColor(tag)"
+                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium"
+                              >
+                                {{ tag }}
+                                <span class="opacity-60">&times;{{ count }}</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          <!-- Suite Breakdown -->
+                          <div v-if="githubImportResult?.suite_details?.length">
+                            <div class="flex items-center gap-2 mb-2">
+                              <BeakerIcon class="h-3.5 w-3.5 text-purple-500" />
+                              <p class="text-xs font-medium text-slate-900 dark:text-white">Suite Breakdown</p>
+                            </div>
+                            <div class="divide-y divide-slate-100 dark:divide-slate-700 max-h-40 overflow-y-auto rounded-lg border border-slate-100 dark:border-slate-700">
+                              <div v-for="(suite, si) in githubImportResult.suite_details" :key="si" class="flex items-center justify-between px-3 py-2 text-xs">
+                                <span class="text-slate-700 dark:text-slate-300 truncate">{{ suite.name }}</span>
+                                <span class="text-slate-400 flex-shrink-0 ml-2">{{ suite.test_count }} tests</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <!-- Detected Test Data -->
+                          <div v-if="detectedTestDataItems.length">
+                            <div class="flex items-center gap-2 mb-2">
+                              <CircleStackIcon class="h-3.5 w-3.5 text-cyan-500" />
+                              <p class="text-xs font-medium text-slate-900 dark:text-white">Detected Test Data</p>
+                              <span class="text-[10px] text-slate-400">{{ detectedTestDataItems.length }} items</span>
+                            </div>
+                            <div v-if="testDataSummary" class="flex flex-wrap gap-1.5">
+                              <span v-if="testDataSummary.runtime_config" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                                {{ testDataSummary.runtime_config }} config
+                              </span>
+                              <span v-if="testDataSummary.test_inputs" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                                {{ testDataSummary.test_inputs }} API inputs
+                              </span>
+                              <span v-if="testDataSummary.ui_inputs" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
+                                {{ testDataSummary.ui_inputs }} UI inputs
+                              </span>
+                            </div>
+                          </div>
+
+                          <!-- Warnings -->
+                          <div v-if="githubImportResult?.errors?.length">
+                            <p class="text-xs font-medium text-amber-600 dark:text-amber-400 mb-1">Warnings:</p>
+                            <ul class="text-xs text-amber-600/80 dark:text-amber-400/80 space-y-0.5">
+                              <li v-for="(err, i) in githubImportResult.errors.slice(0, 5)" :key="i">&bull; {{ err }}</li>
+                            </ul>
+                          </div>
+                        </div>
+                      </details>
+                    </template>
                   </div>
 
                   <!-- Modal Footer -->
-                  <div class="mt-6 flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+                  <div class="mt-6 flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-700">
+                    <!-- Left side: Skip option on configure step -->
+                    <div>
+                      <button
+                        v-if="importStep === 'configure'"
+                        type="button"
+                        @click="skipVariableConfig"
+                        class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 underline underline-offset-2 transition-colors"
+                      >
+                        Skip, I'll configure later
+                      </button>
+                    </div>
+                    <!-- Right side: Action buttons -->
+                    <div class="flex items-center gap-3">
                     <Button variant="secondary" @click="closeGitHubImportModal">
                       {{ githubImportResult ? 'Close' : 'Cancel' }}
                     </Button>
                     <Button
-                      v-if="githubImportResult"
+                      v-if="importStep === 'configure' && !varsSaved"
+                      variant="purple"
+                      :loading="savingVars"
+                      @click="saveAndOpenProject"
+                    >
+                      <template #icon>
+                        <ShieldCheckIcon class="h-4 w-4" />
+                      </template>
+                      Save &amp; Open Project
+                    </Button>
+                    <Button
+                      v-else-if="githubImportResult && detectedVars.length && !varsSaved"
+                      variant="purple"
+                      :loading="savingVars"
+                      :disabled="unresolvedVarCount > 0"
+                      @click="saveAndOpenProject"
+                    >
+                      Save &amp; Open Project
+                    </Button>
+                    <Button
+                      v-else-if="githubImportResult"
                       variant="purple"
                       @click="goToImportedProject"
                     >
@@ -720,6 +1489,7 @@
                       </template>
                       {{ githubImporting ? 'Importing...' : 'Import Repository' }}
                     </Button>
+                    </div>
                   </div>
                 </form>
               </DialogPanel>
@@ -732,7 +1502,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue'
 import {
   PlusIcon,
@@ -754,6 +1524,17 @@ import {
   TagIcon,
   CodeBracketIcon,
   ChevronDownIcon,
+  KeyIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  LockClosedIcon,
+  ExclamationCircleIcon,
+  ShieldCheckIcon,
+  CircleStackIcon,
+  CogIcon,
+  CursorArrowRaysIcon,
+  BoltIcon,
+  PlayIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, SearchInput, EmptyState, LoadingSpinner } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
@@ -787,6 +1568,210 @@ const githubImport = ref({
   repoUrl: '',
   projectName: '',
   baseUrl: '',
+})
+
+// Variables configuration state
+const varValues = ref({})
+const varVisibility = ref({})
+const savingVars = ref(false)
+const varsSaved = ref(false)
+const showTestDataExpanded = ref(false)
+
+// Import wizard step: 'form' (input) | 'configure' (variable setup after import)
+const importStep = ref('form')
+
+// Computed: detected variables from import result (backward compat flat list)
+const detectedVars = computed(() => {
+  if (!githubImportResult.value?.detected_variables) return []
+  return githubImportResult.value.detected_variables
+})
+
+// Computed: classified variables from import result (new pipeline)
+const classifiedVars = computed(() => {
+  return githubImportResult.value?.classified_variables || null
+})
+
+// Computed: count of variables still needing values
+const unresolvedVarCount = computed(() => {
+  return detectedVars.value.filter(v => !varValues.value[v.name]).length
+})
+
+// Computed: whether all required vars are configured
+const allVarsConfigured = computed(() => unresolvedVarCount.value === 0 && detectedVars.value.length > 0)
+
+// Computed: count of tests with unresolved helpers (partial imports)
+const partialImportCount = computed(() => {
+  const suites = githubImportResult.value?.suite_details || []
+  let count = 0
+  for (const suite of suites) {
+    for (const test of (suite.tests || [])) {
+      if (test.unresolved_helpers?.length > 0) count++
+    }
+  }
+  return count
+})
+
+// Computed: detected test data items from import result
+const detectedTestDataItems = computed(() => {
+  return githubImportResult.value?.detected_test_data?.items || []
+})
+
+// Computed: test data summary from import result
+const testDataSummary = computed(() => {
+  return githubImportResult.value?.detected_test_data?.summary || null
+})
+
+// Computed: variables grouped by priority (secrets > urls > strings)
+// Uses the new classified_variables if available, falls back to flat detected_variables
+const groupedVars = computed(() => {
+  const cv = classifiedVars.value
+  if (cv) {
+    return {
+      secrets: cv.secrets || [],
+      urls: (cv.runtime_variables || []).filter(v => v.var_type === 'url'),
+      strings: (cv.runtime_variables || []).filter(v => v.var_type !== 'url'),
+    }
+  }
+  // Fallback to flat list
+  const secrets = []
+  const urls = []
+  const strings = []
+  for (const v of detectedVars.value) {
+    if (v.var_type === 'secret') secrets.push(v)
+    else if (v.var_type === 'url') urls.push(v)
+    else strings.push(v)
+  }
+  return { secrets, urls, strings }
+})
+
+// Computed: derived headers (auto-generated, not shown as user variables)
+const derivedHeaders = computed(() => {
+  return classifiedVars.value?.derived_headers || []
+})
+
+// Computed: classified test data items
+const classifiedTestData = computed(() => {
+  return classifiedVars.value?.test_data || []
+})
+
+// Computed: dynamic patterns detected by AST parser (Date.now, faker, uuid, etc.)
+const dynamicPatterns = computed(() => {
+  return classifiedVars.value?.dynamic_patterns || []
+})
+
+// Computed: unresolved expressions from AST parser
+const unresolvedExpressions = computed(() => {
+  return classifiedVars.value?.unresolved || []
+})
+
+// Computed: framework constructs (reclassified from unresolved — Issue 2)
+const frameworkConstructs = computed(() => {
+  return classifiedVars.value?.framework_constructs || []
+})
+
+// Computed: auth guidance from backend (Issue 5)
+const authGuidanceList = computed(() => {
+  return classifiedVars.value?.auth_guidance || []
+})
+
+// Computed: replayability status (Issue 4)
+const replayability = computed(() => {
+  return githubImportResult.value?.replayability || null
+})
+
+// Alias mapping state (Issue 1)
+const aliasMapping = ref({})
+
+// Helper: get alias info for a secret name (Issue 1)
+const getAliasFor = (name) => {
+  return (classifiedVars.value?.secret_aliases || []).find(a => a.name === name) || null
+}
+
+// Computed: merged test data from classified + detected sources (Issue 3)
+const mergedTestData = computed(() => {
+  const classified = classifiedTestData.value || []
+  const detected = detectedTestDataItems.value || []
+  const byName = {}
+  for (const item of classified) {
+    byName[item.name] = { ...item, values: item.values || (item.value ? [item.value] : []) }
+  }
+  for (const item of detected) {
+    if (byName[item.name]) {
+      const existing = byName[item.name]
+      if (item.value && !existing.values.includes(item.value)) {
+        existing.values.push(item.value)
+      }
+      if (item.used_in && !existing.used_in) existing.used_in = item.used_in
+    } else {
+      byName[item.name] = { ...item, values: item.values || (item.value ? [item.value] : []) }
+    }
+  }
+  return Object.values(byName)
+})
+
+// Count of secret/auth variables needing values
+const authVarCount = computed(() => {
+  return groupedVars.value.secrets.filter(v => !varValues.value[v.name]).length
+})
+
+// Helper: generate guidance text for a variable
+const varGuidanceText = (v) => {
+  const lower = v.name.toLowerCase()
+  if (v.var_type === 'secret') {
+    if (lower.includes('github') || lower.includes('gh_')) return 'GitHub Personal Access Token (Settings \u2192 Developer settings \u2192 Tokens)'
+    if (lower.includes('api_key') || lower.includes('apikey')) return 'API key for authentication'
+    if (lower.includes('token')) return 'Authentication token or API key'
+    if (lower.includes('password') || lower.includes('pass')) return 'Password or secret credential'
+    return 'Secret value \u2014 will be stored securely'
+  }
+  if (v.var_type === 'url') {
+    if (lower.includes('base')) return 'Base URL for the application under test'
+    if (lower.includes('api')) return 'API endpoint URL'
+    return 'URL value'
+  }
+  if (lower.includes('user') || lower.includes('owner')) return 'Username or account identifier'
+  if (lower.includes('repo')) return 'Repository name'
+  if (lower.includes('email')) return 'Email address'
+  return ''
+}
+
+// Helper: category badge classes
+const testDataCategoryClass = (category) => {
+  const classes = {
+    runtime_config: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+    test_input: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+    ui_input: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
+    expected_output: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+    constant: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400',
+  }
+  return classes[category] || 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400'
+}
+
+// Helper: category display labels
+const testDataCategoryLabel = (category) => {
+  const labels = {
+    runtime_config: 'Config',
+    test_input: 'API Input',
+    ui_input: 'UI Input',
+    expected_output: 'Expected',
+    constant: 'Constant',
+  }
+  return labels[category] || category
+}
+
+// Initialize variable values when import result arrives
+watch(githubImportResult, (result) => {
+  if (result?.detected_variables) {
+    const vals = {}
+    const vis = {}
+    for (const v of result.detected_variables) {
+      vals[v.name] = v.default || ''
+      vis[v.name] = false
+    }
+    varValues.value = vals
+    varVisibility.value = vis
+    varsSaved.value = false
+  }
 })
 
 const newProject = ref({
@@ -885,6 +1870,10 @@ const importFromGitHub = async () => {
       githubImport.value.baseUrl
     )
     githubImportResult.value = result
+    // If variables detected, show guided configure step
+    if (result.detected_variables?.length > 0) {
+      importStep.value = 'configure'
+    }
     // Refresh projects list
     await fetchProjects()
   } catch (error) {
@@ -902,6 +1891,71 @@ const closeGitHubImportModal = () => {
   githubImportError.value = ''
   githubImport.value = { repoUrl: '', projectName: '', baseUrl: '' }
   expandedSuites.value = new Set()
+  varValues.value = {}
+  varVisibility.value = {}
+  varsSaved.value = false
+  importStep.value = 'form'
+}
+
+// Save variable configuration to the backend
+const saveVariables = async () => {
+  if (!githubImportResult.value?.project?.id) return
+  savingVars.value = true
+  try {
+    // Build map of non-empty values
+    const variables = {}
+    for (const [name, value] of Object.entries(varValues.value)) {
+      if (value) variables[name] = value
+    }
+    if (Object.keys(variables).length > 0) {
+      await assureApi.bulkSetVariables(githubImportResult.value.project.id, variables)
+    }
+    varsSaved.value = true
+  } catch (error) {
+    console.error('Failed to save variables:', error)
+    alert('Failed to save variables: ' + error.message)
+  } finally {
+    savingVars.value = false
+  }
+}
+
+// Auto-fill sample/suggested values for unresolved variables
+const autoFillSampleValues = () => {
+  const vals = { ...varValues.value }
+  for (const v of detectedVars.value) {
+    if (!vals[v.name]) {
+      // Smart suggestions based on variable type and name
+      const lower = v.name.toLowerCase()
+      if (v.var_type === 'secret') {
+        vals[v.name] = '' // Don't auto-fill secrets
+      } else if (lower.includes('user') || lower.includes('owner')) {
+        // Try to extract owner from the repo URL
+        const match = githubImport.value.repoUrl.match(/github\.com\/([^/]+)/)
+        vals[v.name] = match ? match[1] : 'sample-user'
+      } else if (lower.includes('repo')) {
+        const match = githubImport.value.repoUrl.match(/github\.com\/[^/]+\/([^/?.]+)/)
+        vals[v.name] = match ? match[1] : 'sample-repo'
+      } else if (v.var_type === 'url') {
+        vals[v.name] = 'https://example.com'
+      } else {
+        vals[v.name] = `sample-${v.name.toLowerCase()}`
+      }
+    }
+  }
+  varValues.value = vals
+}
+
+// Save variables then navigate to imported project
+const saveAndOpenProject = async () => {
+  await saveVariables()
+  if (varsSaved.value) {
+    goToImportedProject()
+  }
+}
+
+// Skip variable configuration and go directly to project
+const skipVariableConfig = () => {
+  goToImportedProject()
 }
 
 const goToImportedProject = () => {

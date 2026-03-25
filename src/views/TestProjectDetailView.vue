@@ -342,15 +342,15 @@
                           <!-- Action buttons -->
                           <button
                             @click.stop="executeTestCase(testCase)"
-                            :disabled="testCase.test_type === 'component' || testCase.test_type === 'api' || executingAutonomous !== null || executingTestCase === testCase.id"
+                            :disabled="testCase.test_type === 'component' || executingAutonomous !== null || executingTestCase === testCase.id"
                             :class="[
                               'p-1.5 rounded-lg transition-colors',
                               executingTestCase === testCase.id ? 'bg-emerald-100 text-emerald-600 animate-pulse' :
-                              (testCase.test_type === 'component' || testCase.test_type === 'api') ? 'text-slate-300 cursor-not-allowed' :
+                              testCase.test_type === 'component' ? 'text-slate-300 cursor-not-allowed' :
                               executingAutonomous !== null ? 'text-slate-300 cursor-not-allowed' :
                               'hover:bg-emerald-100 text-slate-500 hover:text-emerald-600'
                             ]"
-                            :title="testCase.test_type === 'component' ? 'Cannot run — assertion-only component' : testCase.test_type === 'api' ? 'Cannot run — API test (no browser UI)' : 'Run Test'"
+                            :title="testCase.test_type === 'component' ? 'Cannot run — assertion-only component' : testCase.test_type === 'api' ? 'Run API test (headless)' : 'Run Test'"
                           >
                             <ArrowPathIcon v-if="executingTestCase === testCase.id" class="h-4 w-4 animate-spin" />
                             <PlayIcon v-else class="h-4 w-4" />
@@ -395,6 +395,7 @@
                           :test-case="testCase"
                           :steps="testCase.steps || []"
                           :browser-type="browserType"
+                          :project-id="projectId"
                           @steps-updated="(newSteps) => onStepsUpdated(testCase, newSteps)"
                         />
                       </div>
@@ -564,8 +565,12 @@
                             step.action === 'navigate' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300' :
                             step.action === 'scroll' ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300' :
                             step.action === 'wait' ? 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300' :
+                            step.action?.startsWith('api_') ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300' :
+                            step.action?.startsWith('assert') ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' :
+                            (step.type === 'unresolved_helper' || step.type === 'helper_call') ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
                             'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
                           ]">{{ step.action || step.type || '—' }}</span>
+                          <span v-if="step.metadata?.ai_expanded" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" :title="'AI-expanded from ' + step.metadata.ai_source + ' (confidence: ' + step.metadata.ai_confidence + '%)'">AI</span>
                         </td>
                         <td class="px-4 py-2.5 text-slate-700 dark:text-slate-300 text-sm">
                           <span>{{ formatStepAction(step) }}</span>
@@ -587,28 +592,88 @@
                             <span v-else class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400">
                               Pending
                             </span>
-                            <!-- View Details button for failed steps -->
-                            <button v-if="step.status === 'failed'" @click="expandedStepIndex = expandedStepIndex === index ? null : index" class="ml-1 text-xs text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 underline decoration-dotted cursor-pointer transition-colors">
-                              {{ expandedStepIndex === index ? 'Hide Details' : 'View Details' }}
+                            <!-- View Details button for failed steps or API steps with response -->
+                            <button v-if="step.status === 'failed' || step.response || step.request || step.api_error_message" @click="expandedStepIndex = expandedStepIndex === index ? null : index" class="ml-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-300 underline decoration-dotted cursor-pointer transition-colors">
+                              {{ expandedStepIndex === index ? 'Hide' : 'Details' }}
                             </button>
                           </div>
                         </td>
                       </tr>
-                      <!-- Expanded Error Details Row -->
-                      <tr v-if="step.status === 'failed' && expandedStepIndex === index">
-                        <td colspan="4" class="px-4 py-3 bg-red-50 dark:bg-red-900/15 border-l-4 border-red-400 dark:border-red-600">
+                      <!-- Expanded Details Row (errors + API request/response) -->
+                      <tr v-if="expandedStepIndex === index">
+                        <td colspan="4" :class="['px-4 py-3 border-l-4', step.status === 'failed' ? 'bg-red-50 dark:bg-red-900/15 border-red-400 dark:border-red-600' : 'bg-slate-50 dark:bg-slate-800/60 border-teal-400 dark:border-teal-600']">
                           <div class="space-y-3">
+                            <!-- API Error hint (e.g. 401 Unauthorized) -->
+                            <div v-if="step.api_error_message" class="flex items-start gap-2 p-2.5 rounded-md border" :class="step.error_type === 'assertion_error' ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800' : 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800'">
+                              <ExclamationTriangleIcon :class="['h-4 w-4 flex-shrink-0 mt-0.5', step.error_type === 'assertion_error' ? 'text-red-500' : 'text-amber-500']" />
+                              <div>
+                                <p :class="['text-xs font-semibold uppercase tracking-wide mb-0.5', step.error_type === 'assertion_error' ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400']">
+                                  {{ step.error_type === 'assertion_error' ? 'Assertion Failed' : step.error_type === 'api_error' ? 'API Error' : 'Error' }}
+                                </p>
+                                <p :class="['text-xs', step.error_type === 'assertion_error' ? 'text-red-600 dark:text-red-300' : 'text-amber-600 dark:text-amber-300']">{{ step.api_error_message }}</p>
+                              </div>
+                            </div>
                             <!-- Error Trace -->
-                            <div v-if="step.error">
+                            <div v-if="step.error && !step.api_error_message">
                               <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 uppercase tracking-wide">Error Trace</p>
                               <pre class="text-xs text-red-600 dark:text-red-300 bg-red-100 dark:bg-red-900/30 p-2.5 rounded-md overflow-x-auto font-mono whitespace-pre-wrap border border-red-200 dark:border-red-800">{{ step.error }}</pre>
+                            </div>
+                            <!-- API Request Details -->
+                            <div v-if="step.request">
+                              <p class="text-xs font-semibold text-teal-700 dark:text-teal-400 mb-1 uppercase tracking-wide">Request</p>
+                              <div class="bg-slate-100 dark:bg-slate-900 rounded-md border border-slate-200 dark:border-slate-700 p-2.5 space-y-1">
+                                <div class="flex items-center gap-2">
+                                  <span class="inline-flex px-1.5 py-0.5 rounded text-xs font-bold uppercase bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">{{ step.request.method }}</span>
+                                  <span class="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">{{ step.request.url }}</span>
+                                </div>
+                                <div v-if="step.request.headers && Object.keys(step.request.headers).length" class="mt-1">
+                                  <p class="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-0.5">Headers</p>
+                                  <div v-for="(v, k) in step.request.headers" :key="k" class="flex text-xs font-mono">
+                                    <span class="text-slate-500 dark:text-slate-400 mr-1">{{ k }}:</span>
+                                    <span class="text-slate-700 dark:text-slate-300">{{ v }}</span>
+                                  </div>
+                                </div>
+                                <div v-if="step.request.body" class="mt-1">
+                                  <p class="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-0.5">Body</p>
+                                  <pre class="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto font-mono whitespace-pre-wrap max-h-40 overflow-y-auto">{{ formatJsonBody(step.request.body) }}</pre>
+                                </div>
+                              </div>
+                            </div>
+                            <!-- API Response Details -->
+                            <div v-if="step.response">
+                              <p class="text-xs font-semibold text-teal-700 dark:text-teal-400 mb-1 uppercase tracking-wide">
+                                Response
+                                <span v-if="step.ref_step" class="ml-1 text-[10px] font-normal text-slate-400">(from step #{{ step.ref_step }})</span>
+                              </p>
+                              <div class="bg-slate-100 dark:bg-slate-900 rounded-md border border-slate-200 dark:border-slate-700 p-2.5 space-y-1">
+                                <div class="flex items-center gap-3">
+                                  <span :class="[
+                                    'inline-flex px-1.5 py-0.5 rounded text-xs font-bold',
+                                    step.response.status_code >= 200 && step.response.status_code < 300 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' :
+                                    step.response.status_code >= 400 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
+                                    'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                                  ]">{{ step.response.status_code }}</span>
+                                  <span v-if="step.response.response_time_ms != null" class="text-xs text-slate-500 dark:text-slate-400">{{ step.response.response_time_ms }}ms</span>
+                                </div>
+                                <div v-if="step.response.headers && Object.keys(step.response.headers).length" class="mt-1">
+                                  <p class="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-0.5">Headers</p>
+                                  <div v-for="(v, k) in step.response.headers" :key="k" class="flex text-xs font-mono">
+                                    <span class="text-slate-500 dark:text-slate-400 mr-1">{{ k }}:</span>
+                                    <span class="text-slate-700 dark:text-slate-300">{{ v }}</span>
+                                  </div>
+                                </div>
+                                <div v-if="step.response.body" class="mt-1">
+                                  <p class="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-0.5">Body</p>
+                                  <pre class="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto font-mono whitespace-pre-wrap max-h-60 overflow-y-auto">{{ formatJsonBody(step.response.body) }}</pre>
+                                </div>
+                              </div>
                             </div>
                             <!-- Screenshot -->
                             <div v-if="step.screenshot">
                               <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 uppercase tracking-wide">Failure Screenshot</p>
                               <img :src="step.screenshot" alt="Failure screenshot" class="max-w-full h-auto rounded-md border border-red-200 dark:border-red-800 shadow-sm max-h-80" />
                             </div>
-                            <p v-if="!step.error && !step.screenshot" class="text-xs text-red-500 dark:text-red-400 italic">No additional debug information available.</p>
+                            <p v-if="!step.error && !step.screenshot && !step.request && !step.response" class="text-xs text-slate-500 dark:text-slate-400 italic">No additional debug information available.</p>
                           </div>
                         </td>
                       </tr>
@@ -620,6 +685,40 @@
                 <ArrowPathIcon class="h-4 w-4 animate-spin" />
                 Waiting for steps...
              </div>
+          </div>
+        </div>
+
+        <!-- Auth Blocked Warning Banner -->
+        <div v-if="authBlockedWarning" class="mx-5 my-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg p-4">
+          <div class="flex items-start gap-3">
+            <ShieldExclamationIcon class="h-6 w-6 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+            <div class="flex-1 min-w-0">
+              <h4 class="text-sm font-semibold text-amber-800 dark:text-amber-300">
+                {{ authBlockedWarning.hasAuth ? 'Authentication required' : 'Missing variables' }}
+              </h4>
+              <p class="text-sm text-amber-700 dark:text-amber-400 mt-1">
+                {{ authBlockedWarning.message || `Test "${authBlockedWarning.testCaseName}" was blocked because required variables are not configured.` }}
+              </p>
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                <span
+                  v-for="mv in authBlockedWarning.missingVars"
+                  :key="mv.name"
+                  :class="[
+                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-mono font-medium',
+                    mv.type === 'secret' ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                  ]"
+                >
+                  <KeyIcon v-if="mv.type === 'secret'" class="h-3 w-3" />
+                  {{ mv.name }}
+                </span>
+              </div>
+              <p class="text-xs text-amber-600 dark:text-amber-500 mt-2">
+                Configure these in the <strong>Variables</strong> tab of the test case, then retry.
+              </p>
+            </div>
+            <button @click="authBlockedWarning = null" class="text-amber-500 hover:text-amber-700 dark:hover:text-amber-300 transition-colors">
+              <XMarkIcon class="h-5 w-5" />
+            </button>
           </div>
         </div>
 
@@ -722,23 +821,87 @@
                     <template v-for="(step, index) in run.results.steps" :key="index">
                       <tr class="text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50">
                         <td class="px-4 py-2 text-slate-500 w-12 text-center">{{ index + 1 }}</td>
-                        <td class="px-4 py-2 font-mono text-xs text-purple-600 dark:text-purple-400">{{ step.action || step.type }}</td>
+                        <td class="px-4 py-2">
+                          <span :class="[
+                            'inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
+                            step.action?.startsWith('api_') ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300' :
+                            step.action?.startsWith('assert') ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' :
+                            (step.type === 'unresolved_helper' || step.type === 'helper_call') ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
+                            'font-mono text-purple-600 dark:text-purple-400'
+                          ]">{{ step.action || step.type }}</span>
+                          <span v-if="step.metadata?.ai_expanded" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" :title="'AI-expanded from ' + step.metadata.ai_source + ' (confidence: ' + step.metadata.ai_confidence + '%)'">AI</span>
+                        </td>
                         <td class="px-4 py-2 text-slate-700 dark:text-slate-300">
                           {{ step.description || '-' }}
-                          <button v-if="step.status === 'failed' && (step.error || step.screenshot)" @click="expandedRunStepKey = expandedRunStepKey === `${run.id}-${index}` ? null : `${run.id}-${index}`" class="ml-1 text-xs text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 underline decoration-dotted cursor-pointer transition-colors">
-                            {{ expandedRunStepKey === `${run.id}-${index}` ? 'Hide Details' : 'View Details' }}
-                          </button>
                         </td>
                         <td class="px-4 py-2">
-                          <StatusBadge :status="step.status || 'pending'" :show-dot="false" />
+                          <div class="flex items-center gap-2">
+                            <StatusBadge :status="step.status || 'pending'" :show-dot="false" />
+                            <button v-if="step.status === 'failed' || step.response || step.request || step.api_error_message" @click="expandedRunStepKey = expandedRunStepKey === `${run.id}-${index}` ? null : `${run.id}-${index}`" class="ml-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-300 underline decoration-dotted cursor-pointer transition-colors">
+                              {{ expandedRunStepKey === `${run.id}-${index}` ? 'Hide' : 'Details' }}
+                            </button>
+                          </div>
                         </td>
                       </tr>
-                      <tr v-if="step.status === 'failed' && expandedRunStepKey === `${run.id}-${index}`">
-                        <td colspan="4" class="px-4 py-3 bg-red-50 dark:bg-red-900/15 border-l-4 border-red-400 dark:border-red-600">
+                      <tr v-if="expandedRunStepKey === `${run.id}-${index}`">
+                        <td colspan="4" :class="['px-4 py-3 border-l-4', step.status === 'failed' ? 'bg-red-50 dark:bg-red-900/15 border-red-400 dark:border-red-600' : 'bg-slate-50 dark:bg-slate-800/60 border-teal-400 dark:border-teal-600']">
                           <div class="space-y-3">
-                            <div v-if="step.error">
+                            <!-- API Error hint -->
+                            <div v-if="step.api_error_message" class="flex items-start gap-2 p-2.5 rounded-md border" :class="step.error_type === 'assertion_error' ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800' : 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800'">
+                              <ExclamationTriangleIcon :class="['h-4 w-4 flex-shrink-0 mt-0.5', step.error_type === 'assertion_error' ? 'text-red-500' : 'text-amber-500']" />
+                              <div>
+                                <p :class="['text-xs font-semibold uppercase tracking-wide mb-0.5', step.error_type === 'assertion_error' ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400']">
+                                  {{ step.error_type === 'assertion_error' ? 'Assertion Failed' : step.error_type === 'api_error' ? 'API Error' : 'Error' }}
+                                </p>
+                                <p :class="['text-xs', step.error_type === 'assertion_error' ? 'text-red-600 dark:text-red-300' : 'text-amber-600 dark:text-amber-300']">{{ step.api_error_message }}</p>
+                              </div>
+                            </div>
+                            <div v-if="step.error && !step.api_error_message">
                               <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 uppercase tracking-wide">Error Trace</p>
                               <pre class="text-xs text-red-600 dark:text-red-300 bg-red-100 dark:bg-red-900/30 p-2.5 rounded-md overflow-x-auto font-mono whitespace-pre-wrap border border-red-200 dark:border-red-800">{{ step.error }}</pre>
+                            </div>
+                            <!-- API Request Details -->
+                            <div v-if="step.request">
+                              <p class="text-xs font-semibold text-teal-700 dark:text-teal-400 mb-1 uppercase tracking-wide">Request</p>
+                              <div class="bg-slate-100 dark:bg-slate-900 rounded-md border border-slate-200 dark:border-slate-700 p-2.5 space-y-1">
+                                <div class="flex items-center gap-2">
+                                  <span class="inline-flex px-1.5 py-0.5 rounded text-xs font-bold uppercase bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">{{ step.request.method }}</span>
+                                  <span class="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">{{ step.request.url }}</span>
+                                </div>
+                                <div v-if="step.request.headers && Object.keys(step.request.headers).length" class="mt-1">
+                                  <p class="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-0.5">Headers</p>
+                                  <div v-for="(v, k) in step.request.headers" :key="k" class="flex text-xs font-mono">
+                                    <span class="text-slate-500 dark:text-slate-400 mr-1">{{ k }}:</span>
+                                    <span class="text-slate-700 dark:text-slate-300">{{ v }}</span>
+                                  </div>
+                                </div>
+                                <div v-if="step.request.body" class="mt-1">
+                                  <p class="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-0.5">Body</p>
+                                  <pre class="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto font-mono whitespace-pre-wrap max-h-40 overflow-y-auto">{{ formatJsonBody(step.request.body) }}</pre>
+                                </div>
+                              </div>
+                            </div>
+                            <!-- API Response Details -->
+                            <div v-if="step.response">
+                              <p class="text-xs font-semibold text-teal-700 dark:text-teal-400 mb-1 uppercase tracking-wide">
+                                Response
+                                <span v-if="step.ref_step" class="ml-1 text-[10px] font-normal text-slate-400">(from step #{{ step.ref_step }})</span>
+                              </p>
+                              <div class="bg-slate-100 dark:bg-slate-900 rounded-md border border-slate-200 dark:border-slate-700 p-2.5 space-y-1">
+                                <div class="flex items-center gap-3">
+                                  <span :class="[
+                                    'inline-flex px-1.5 py-0.5 rounded text-xs font-bold',
+                                    step.response.status_code >= 200 && step.response.status_code < 300 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' :
+                                    step.response.status_code >= 400 ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
+                                    'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                                  ]">{{ step.response.status_code }}</span>
+                                  <span v-if="step.response.response_time_ms != null" class="text-xs text-slate-500 dark:text-slate-400">{{ step.response.response_time_ms }}ms</span>
+                                </div>
+                                <div v-if="step.response.body" class="mt-1">
+                                  <p class="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-0.5">Body</p>
+                                  <pre class="text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 p-2 rounded border border-slate-200 dark:border-slate-700 overflow-x-auto font-mono whitespace-pre-wrap max-h-60 overflow-y-auto">{{ formatJsonBody(step.response.body) }}</pre>
+                                </div>
+                              </div>
                             </div>
                             <div v-if="step.screenshot">
                               <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-1 uppercase tracking-wide">Failure Screenshot</p>
@@ -1215,6 +1378,8 @@ import {
   StopIcon,
   ExclamationTriangleIcon,
   ArrowUpTrayIcon,
+  ShieldExclamationIcon,
+  KeyIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, EmptyState, LoadingSpinner, ConfirmationModal } from '@/components/common'
 import StepEditor from '@/components/StepEditor.vue'
@@ -1281,6 +1446,7 @@ const liveRunSteps = ref([])
 const isLiveRunExpanded = ref(true)
 const activeRunId = ref(null)
 const expandedStepIndex = ref(null)
+const authBlockedWarning = ref(null)
 const executionStartTime = ref(null)
 const elapsedTime = ref('0:00')
 let pollTimer = null
@@ -1567,8 +1733,17 @@ const runAllSuites = async () => {
 const executeTestCase = async (testCase) => {
   executingTestCase.value = testCase.id
   executingTestCaseName.value = testCase.name || 'Unnamed Test'
+  authBlockedWarning.value = null
   try {
     const result = await assureApi.executeTestCase(testCase.id, browserType.value)
+    if (result?.status === 'blocked' && result?.validation) {
+      // Execution was blocked due to missing variables
+      const v = result.validation
+      const missingVars = (v.unresolved_vars || []).map(uv => ({ name: uv.name, type: uv.var_type || 'string' }))
+      const hasAuth = missingVars.some(mv => mv.type === 'secret')
+      authBlockedWarning.value = { testCaseName: testCase.name, missingVars, hasAuth, message: result.error_message || result.message }
+      return
+    }
     if (result?.browser_session?.stream_url) {
       browserSession.value = result.browser_session
     }
@@ -2088,6 +2263,15 @@ const formatStepAction = (step) => {
       return target || 'Test completed'
     default:
       return target || desc || action || '—'
+  }
+}
+
+const formatJsonBody = (body) => {
+  if (!body) return ''
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2)
+  } catch {
+    return body
   }
 }
 

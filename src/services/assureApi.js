@@ -221,6 +221,64 @@ class AssureAPI {
     })
   }
 
+  // ===== Variables & Environments =====
+  async listVariables(projectId, environmentId = '') {
+    const params = new URLSearchParams({ project_id: projectId })
+    if (environmentId) params.append('environment_id', environmentId)
+    return this.request(`/variables?${params.toString()}`)
+  }
+
+  async validateTestCaseVariables(testCaseId, environmentId = '') {
+    const params = new URLSearchParams()
+    if (environmentId) params.append('environment_id', environmentId)
+    const qs = params.toString()
+    return this.request(`/test-cases/${testCaseId}/variables/validate${qs ? '?' + qs : ''}`)
+  }
+
+  async detectTestCaseVariables(testCaseId) {
+    return this.request(`/test-cases/${testCaseId}/variables/detect`)
+  }
+
+  async bulkSetVariables(projectId, variables, environmentId = '') {
+    return this.request('/variables/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, environment_id: environmentId, variables }),
+    })
+  }
+
+  async listEnvironments(projectId) {
+    return this.request(`/environments?project_id=${projectId}`)
+  }
+
+  async createEnvironment(projectId, name, isDefault = false) {
+    return this.request('/environments', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, name, is_default: isDefault }),
+    })
+  }
+
+  async deleteEnvironment(id) {
+    return this.request(`/environments/${id}`, { method: 'DELETE' })
+  }
+
+  async createVariable(variable) {
+    return this.request('/variables', {
+      method: 'POST',
+      body: JSON.stringify(variable),
+    })
+  }
+
+  async updateVariable(id, variable) {
+    return this.request(`/variables/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(variable),
+    })
+  }
+
+  async deleteVariable(id) {
+    return this.request(`/variables/${id}`, { method: 'DELETE' })
+  }
+
   // ===== Test Runs =====
   async listTestRuns(projectId, page = 1, limit = 10) {
     const params = new URLSearchParams({ page, limit })
