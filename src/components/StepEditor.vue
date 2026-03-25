@@ -311,6 +311,25 @@
                 {{ step.metadata.matcher_expression }}
               </p>
             </div>
+            <!-- Step Provenance (enterprise) -->
+            <div v-if="step.metadata?.stage" class="mt-1">
+              <button
+                @click="step._showProvenance = !step._showProvenance"
+                class="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 font-medium transition-colors"
+              >
+                <ChevronRightIcon class="h-3 w-3 transition-transform" :class="{ 'rotate-90': step._showProvenance }" />
+                Provenance
+                <span v-if="step.metadata.confidence" class="ml-1 px-1 rounded text-[9px]" :class="step.metadata.confidence >= 80 ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' : step.metadata.confidence >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'">{{ step.metadata.confidence }}%</span>
+              </button>
+              <div v-if="step._showProvenance" class="mt-1 text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded px-2.5 py-1.5 space-y-0.5">
+                <p v-if="step.metadata.source_file"><span class="font-medium text-slate-600 dark:text-slate-300">Source:</span> {{ step.metadata.source_file }}</p>
+                <p v-if="step.metadata.class_name"><span class="font-medium text-slate-600 dark:text-slate-300">Class:</span> {{ step.metadata.class_name }}</p>
+                <p v-if="step.metadata.method_name"><span class="font-medium text-slate-600 dark:text-slate-300">Method:</span> {{ step.metadata.method_name }}</p>
+                <p v-if="step.metadata.extraction_path"><span class="font-medium text-slate-600 dark:text-slate-300">Path:</span> {{ step.metadata.extraction_path }}</p>
+                <p v-if="step.metadata.stage"><span class="font-medium text-slate-600 dark:text-slate-300">Stage:</span> {{ step.metadata.stage }}</p>
+                <p v-if="step.metadata.confidence_reason"><span class="font-medium text-slate-600 dark:text-slate-300">Confidence:</span> {{ step.metadata.confidence }}% — {{ step.metadata.confidence_reason }}</p>
+              </div>
+            </div>
           </template>
 
           <!-- Edit Mode -->

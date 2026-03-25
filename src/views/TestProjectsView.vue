@@ -585,6 +585,97 @@
                           <ExclamationTriangleIcon class="h-3.5 w-3.5" />
                           {{ partialImportCount }} test{{ partialImportCount > 1 ? 's' : '' }} partially imported &mdash; some helper methods could not be resolved
                         </div>
+                        <!-- Enterprise: Project confidence & state -->
+                        <div class="mt-2 flex items-center gap-3">
+                          <span v-if="githubImportResult.project_confidence != null"
+                            class="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full"
+                            :class="{
+                              'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300': githubImportResult.project_confidence >= 80,
+                              'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300': githubImportResult.project_confidence >= 50 && githubImportResult.project_confidence < 80,
+                              'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300': githubImportResult.project_confidence < 50,
+                            }"
+                          >
+                            Confidence: {{ githubImportResult.project_confidence }}%
+                          </span>
+                          <span v-if="githubImportResult.project_state"
+                            class="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full"
+                            :class="{
+                              'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300': githubImportResult.project_state === 'fully_imported',
+                              'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300': githubImportResult.project_state === 'needs_configuration',
+                              'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300': githubImportResult.project_state === 'partially_imported',
+                              'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300': githubImportResult.project_state === 'source_linked_only',
+                            }"
+                          >
+                            {{ formatImportState(githubImportResult.project_state) }}
+                          </span>
+                          <span v-if="githubImportResult.pipeline_version" class="text-[10px] text-slate-400">
+                            v{{ githubImportResult.pipeline_version }}
+                          </span>
+                        </div>
+                      </div>
+
+                      <!-- Enterprise: Pre-run Validation -->
+                      <div v-if="githubImportResult.validation && !githubImportResult.validation.is_runnable" class="rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-4">
+                        <div class="flex items-center gap-2 mb-2">
+                          <ExclamationTriangleIcon class="h-5 w-5 text-red-600" />
+                          <p class="text-sm font-medium text-red-700 dark:text-red-300">Pre-run Validation Issues</p>
+                        </div>
+                        <ul class="space-y-1 text-xs text-red-600 dark:text-red-400 ml-7 list-disc">
+                          <li v-for="reason in githubImportResult.validation.blocking_reasons" :key="reason">{{ reason }}</li>
+                        </ul>
+                      </div>
+
+                      <!-- Enterprise: Pipeline Trace (collapsible) -->
+                      <div v-if="githubImportResult.trace" class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
+                        <button
+                          @click="showPipelineTrace = !showPipelineTrace"
+                          class="w-full flex items-center justify-between px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors"
+                        >
+                          <div class="flex items-center gap-2">
+                            <ClockIcon class="h-4 w-4 text-slate-400" />
+                            <p class="text-sm font-medium text-slate-900 dark:text-white">Pipeline Trace</p>
+                            <span class="text-[10px] text-slate-400">{{ Math.round(githubImportResult.trace.total_duration_ms / 1000000) }}ms total</span>
+                          </div>
+                          <ChevronDownIcon class="h-4 w-4 text-slate-400 transition-transform" :class="{ '-rotate-90': !showPipelineTrace }" />
+                        </button>
+                        <div v-if="showPipelineTrace" class="px-4 pb-3 space-y-1">
+                          <div v-for="stage in githubImportResult.trace.stages" :key="stage.name"
+                            class="flex items-center justify-between py-1 text-xs"
+                          >
+                            <div class="flex items-center gap-2">
+                              <span class="h-2 w-2 rounded-full flex-shrink-0"
+                                :class="{
+                                  'bg-emerald-500': stage.status === 'success',
+                                  'bg-amber-500': stage.status === 'warning',
+                                  'bg-red-500': stage.status === 'error',
+                                  'bg-slate-400': stage.status === 'skipped',
+                                }"
+                              ></span>
+                              <span class="text-slate-700 dark:text-slate-300">{{ stage.name }}</span>
+                            </div>
+                            <span class="text-slate-400">{{ Math.round(stage.duration_ms / 1000000) }}ms</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Auth Flow Detection -->
+                      <div v-if="githubImportResult.auth_flows && (githubImportResult.auth_flows.has_login_flow || githubImportResult.auth_flows.has_token_auth || githubImportResult.auth_flows.has_storage_state)" class="rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-4">
+                        <div class="flex items-center gap-2 mb-2">
+                          <ShieldCheckIcon class="h-4 w-4 text-blue-600" />
+                          <p class="text-sm font-medium text-blue-700 dark:text-blue-300">Authentication Detected</p>
+                        </div>
+                        <div class="space-y-1 text-xs text-blue-600 dark:text-blue-400">
+                          <p v-if="githubImportResult.auth_flows.has_login_flow" class="flex items-center gap-1.5">
+                            <LockClosedIcon class="h-3 w-3" /> Login flow detected
+                            <span v-if="githubImportResult.auth_flows.login_urls?.length" class="text-blue-500">({{ githubImportResult.auth_flows.login_urls.join(', ') }})</span>
+                          </p>
+                          <p v-if="githubImportResult.auth_flows.has_token_auth" class="flex items-center gap-1.5">
+                            <KeyIcon class="h-3 w-3" /> Token-based auth headers found
+                          </p>
+                          <p v-if="githubImportResult.auth_flows.has_storage_state" class="flex items-center gap-1.5">
+                            <CircleStackIcon class="h-3 w-3" /> Storage state: {{ githubImportResult.auth_flows.storage_state_path }}
+                          </p>
+                        </div>
                       </div>
 
                       <!-- Tag Summary -->
@@ -655,7 +746,17 @@
                                     </div>
                                   </div>
                                   <div class="flex items-center gap-2 flex-shrink-0 text-[10px] text-slate-400">
-                                    <span v-if="test.import_status"
+                                    <span v-if="test.import_state"
+                                      class="px-1.5 py-0 rounded font-medium"
+                                      :class="{
+                                        'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300': test.import_state === 'fully_imported',
+                                        'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300': test.import_state === 'needs_configuration',
+                                        'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300': test.import_state === 'partially_imported',
+                                        'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300': test.import_state === 'source_linked_only',
+                                      }"
+                                      :title="test.unresolved_deps?.length ? 'Unresolved: ' + test.unresolved_deps.map(d => d.name).join(', ') : ''"
+                                    >{{ formatImportState(test.import_state) }}</span>
+                                    <span v-else-if="test.import_status"
                                       class="px-1.5 py-0 rounded font-medium"
                                       :class="{
                                         'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300': test.import_status === 'complete',
@@ -1535,6 +1636,7 @@ import {
   CursorArrowRaysIcon,
   BoltIcon,
   PlayIcon,
+  ClockIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, SearchInput, EmptyState, LoadingSpinner } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
@@ -1564,6 +1666,7 @@ const githubImportStatus = ref('')
 const githubImportResult = ref(null)
 const githubImportError = ref('')
 const expandedSuites = ref(new Set())
+const showPipelineTrace = ref(false)
 const githubImport = ref({
   repoUrl: '',
   projectName: '',
@@ -1971,6 +2074,16 @@ const toggleSuite = (index) => {
   } else {
     expandedSuites.value.add(index)
   }
+}
+
+const formatImportState = (state) => {
+  const labels = {
+    fully_imported: 'Fully Imported',
+    needs_configuration: 'Needs Config',
+    partially_imported: 'Partial',
+    source_linked_only: 'Source Only',
+  }
+  return labels[state] || state || 'Unknown'
 }
 
 const tagColor = (tag) => {
