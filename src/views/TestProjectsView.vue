@@ -452,7 +452,7 @@
                     </div>
                     <div>
                       <DialogTitle as="h3" class="text-xl font-semibold text-white">
-                        {{ importStep === 'configure' ? 'Configure Variables' : 'Import from GitHub' }}
+                        {{ importStep === 'configure' ? 'Import Health Report' : 'Import from GitHub' }}
                       </DialogTitle>
                       <p class="mt-1 text-sm text-slate-300">
                         {{ importStep === 'configure' ? 'Set up detected variables for your imported tests' : 'Paste a GitHub repo link to import Playwright tests' }}
@@ -465,7 +465,7 @@
                         <span class="text-white/30">&rarr;</span>
                         <span class="flex items-center gap-1 text-white font-medium">
                           <span class="flex h-4 w-4 items-center justify-center rounded-full bg-purple-500 text-[10px] font-bold">2</span>
-                          Configure Variables
+                          Import Health Report
                         </span>
                       </div>
                     </div>
@@ -728,6 +728,9 @@
                                   <div class="min-w-0">
                                     <p class="text-xs text-slate-700 dark:text-slate-300 truncate">{{ test.name }}</p>
                                     <div class="flex items-center gap-1 mt-0.5">
+                                      <span v-if="test.classification" class="text-[10px] px-1.5 py-0 rounded font-medium"
+                                        :class="classificationStyle(test.classification)"
+                                      >{{ formatClassification(test.classification) }}</span>
                                       <span v-if="test.test_type" class="text-[10px] px-1.5 py-0 rounded bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300 font-medium">{{ test.test_type }}</span>
                                       <span v-if="test.priority" class="text-[10px] px-1.5 py-0 rounded font-medium"
                                         :class="{
@@ -779,6 +782,95 @@
                                       <CodeBracketIcon class="h-2.5 w-2.5" />L{{ test.source_line }}
                                     </span>
                                   </div>
+                                  <!-- Confidence Explanation (collapsible) -->
+                                  <div v-if="test.confidence_explanation" class="mt-1.5">
+                                    <button
+                                      @click="toggleConfidencePanel(suite.name + '-' + tIdx)"
+                                      class="inline-flex items-center gap-1 text-[10px] font-medium transition-colors"
+                                      :class="{
+                                        'text-emerald-600 hover:text-emerald-700 dark:text-emerald-400': test.confidence_explanation.level === 'high',
+                                        'text-amber-600 hover:text-amber-700 dark:text-amber-400': test.confidence_explanation.level === 'medium',
+                                        'text-red-600 hover:text-red-700 dark:text-red-400': test.confidence_explanation.level === 'low',
+                                      }"
+                                    >
+                                      <ChevronDownIcon class="h-3 w-3 transition-transform" :class="{ '-rotate-90': !expandedConfidence[suite.name + '-' + tIdx] }" />
+                                      Confidence: {{ test.confidence_explanation.level.charAt(0).toUpperCase() + test.confidence_explanation.level.slice(1) }}
+                                    </button>
+                                    <div v-if="expandedConfidence[suite.name + '-' + tIdx]" class="mt-1 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 space-y-1">
+                                      <div
+                                        v-for="(factor, fi) in test.confidence_explanation.factors"
+                                        :key="fi"
+                                        class="flex items-start gap-1.5 text-[11px]"
+                                      >
+                                        <span v-if="factor.status === 'pass'" class="text-emerald-500 mt-px flex-shrink-0">&#10003;</span>
+                                        <span v-else-if="factor.status === 'warn'" class="text-amber-500 mt-px flex-shrink-0">&#9888;</span>
+                                        <span v-else class="text-red-500 mt-px flex-shrink-0">&#10007;</span>
+                                        <span :class="{
+                                          'text-slate-700 dark:text-slate-300': factor.status === 'pass',
+                                          'text-amber-700 dark:text-amber-300': factor.status === 'warn',
+                                          'text-red-700 dark:text-red-300': factor.status === 'fail',
+                                        }">{{ factor.label }}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <!-- Unsupported Pattern Warning Banner -->
+                                  <div v-if="test.unsupported_patterns?.length" class="mt-1.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 rounded-lg px-3 py-2">
+                                    <div class="flex items-start gap-1.5">
+                                      <span class="text-amber-500 mt-0.5 flex-shrink-0">&#9888;</span>
+                                      <div class="min-w-0">
+                                        <p class="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                                          Network Routing Test — Framework-level interception detected
+                                        </p>
+                                        <p class="text-[10px] text-amber-700 dark:text-amber-400 mt-0.5">
+                                          This test validates network interception behavior and is imported as structured network steps.
+                                        </p>
+                                        <div class="flex flex-wrap gap-1 mt-1">
+                                          <span
+                                            v-for="pat in test.unsupported_patterns"
+                                            :key="pat"
+                                            class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-800/40 text-amber-700 dark:text-amber-300 font-mono"
+                                          >{{ pat }}</span>
+                                        </div>
+                                        <!-- Route Details -->
+                                        <div v-if="test.route_details?.length" class="mt-1.5 space-y-1">
+                                          <div v-for="(rd, ri) in test.route_details" :key="ri"
+                                            class="text-[10px] bg-white/60 dark:bg-slate-800/40 border border-amber-100 dark:border-amber-800/30 rounded px-2 py-1"
+                                          >
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                              <span class="font-semibold text-amber-800 dark:text-amber-200">
+                                                {{ rd.alias || 'Route' }}
+                                              </span>
+                                              <span v-if="rd.http_method" class="px-1 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-mono text-[9px]">{{ rd.http_method }}</span>
+                                              <span v-if="rd.behavior && rd.behavior !== 'unknown'" class="px-1 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 text-[9px]">{{ formatRouteBehavior(rd.behavior) }}</span>
+                                              <span :class="rd.is_resolved ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'" class="text-[9px] font-medium">
+                                                {{ rd.is_resolved ? '✓ resolved' : '⚠ unresolved' }}
+                                              </span>
+                                            </div>
+                                            <div class="font-mono text-[9px] text-slate-600 dark:text-slate-400 mt-0.5 truncate" :title="rd.url_pattern">
+                                              {{ rd.url_pattern }}
+                                            </div>
+                                            <div v-if="rd.variable && !rd.is_resolved" class="text-[9px] text-red-600 dark:text-red-400 mt-0.5">
+                                              Variable: <span class="font-mono">{{ rd.variable }}</span> — {{ rd.source_file || 'unknown source' }}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <!-- Step Source Provenance -->
+                                  <div v-if="test.source_file" class="mt-1 text-[10px] text-slate-400 dark:text-slate-500 font-mono truncate">
+                                    {{ test.source_file }}{{ test.source_line ? ':' + test.source_line : '' }}
+                                  </div>
+                                  <!-- Debuggability: link to test in project view -->
+                                  <div v-if="githubImportResult?.project?.id" class="mt-1">
+                                    <router-link
+                                      :to="`/test-projects/${githubImportResult.project.id}`"
+                                      class="inline-flex items-center gap-1 text-[10px] text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 font-medium"
+                                    >
+                                      <ArrowTopRightOnSquareIcon class="h-2.5 w-2.5" />
+                                      View in project
+                                    </router-link>
+                                  </div>
                                 </div>
                               </div>
                             </div>
@@ -792,7 +884,7 @@
                           <div class="flex items-center justify-between">
                             <div class="flex items-center gap-2">
                               <CodeBracketIcon class="h-4 w-4 text-amber-500" />
-                              <p class="text-sm font-medium text-slate-900 dark:text-white">Configure Variables</p>
+                              <p class="text-sm font-medium text-slate-900 dark:text-white">Import Health Report</p>
                               <span v-if="unresolvedVarCount > 0" class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
                                 {{ unresolvedVarCount }} required
                               </span>
@@ -807,6 +899,33 @@
                             >
                               Auto-fill samples
                             </button>
+                          </div>
+                          <!-- Run Readiness Summary -->
+                          <div v-if="githubImportResult?.run_readiness" class="mt-2.5 flex items-center gap-3 flex-wrap">
+                            <div class="flex items-center gap-1.5">
+                              <div class="w-24 h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                <div class="h-full rounded-full transition-all"
+                                  :class="{
+                                    'bg-emerald-500': githubImportResult.run_readiness.percent_ready >= 80,
+                                    'bg-amber-500': githubImportResult.run_readiness.percent_ready >= 50 && githubImportResult.run_readiness.percent_ready < 80,
+                                    'bg-red-500': githubImportResult.run_readiness.percent_ready < 50,
+                                  }"
+                                  :style="{ width: githubImportResult.run_readiness.percent_ready + '%' }"
+                                ></div>
+                              </div>
+                              <span class="text-[11px] font-medium"
+                                :class="{
+                                  'text-emerald-600 dark:text-emerald-400': githubImportResult.run_readiness.percent_ready >= 80,
+                                  'text-amber-600 dark:text-amber-400': githubImportResult.run_readiness.percent_ready >= 50 && githubImportResult.run_readiness.percent_ready < 80,
+                                  'text-red-600 dark:text-red-400': githubImportResult.run_readiness.percent_ready < 50,
+                                }"
+                              >{{ githubImportResult.run_readiness.percent_ready }}% ready</span>
+                            </div>
+                            <span class="text-[10px] text-slate-500 dark:text-slate-400">
+                              {{ githubImportResult.run_readiness.tests_ready }} ready
+                              <template v-if="githubImportResult.run_readiness.tests_need_config"> &middot; {{ githubImportResult.run_readiness.tests_need_config }} need config</template>
+                              <template v-if="githubImportResult.run_readiness.tests_partial"> &middot; {{ githubImportResult.run_readiness.tests_partial }} partial</template>
+                            </span>
                           </div>
                         </div>
 
@@ -823,6 +942,9 @@
                                 <GlobeAltIcon v-else-if="v.var_type === 'url'" class="h-3.5 w-3.5 text-blue-500 flex-shrink-0" />
                                 <CodeBracketIcon v-else class="h-3.5 w-3.5 text-slate-400 flex-shrink-0" />
                                 <code class="text-xs font-mono font-medium text-slate-900 dark:text-white">${{ v.name }}</code>
+                                <span v-if="v.source" class="inline-flex items-center px-1 py-0 rounded text-[9px] font-medium bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400">
+                                  {{ v.source.replace('_', ' ') }}
+                                </span>
                               </div>
 
                               <!-- Value input -->
@@ -1094,6 +1216,24 @@
                             <div v-if="replayability.fully_replayable" class="bg-emerald-500 h-full" :style="{ width: (replayability.fully_replayable / replayability.total * 100) + '%' }"></div>
                             <div v-if="replayability.needs_config" class="bg-amber-400 h-full" :style="{ width: (replayability.needs_config / replayability.total * 100) + '%' }"></div>
                             <div v-if="replayability.partial_import" class="bg-red-400 h-full" :style="{ width: (replayability.partial_import / replayability.total * 100) + '%' }"></div>
+                          </div>
+                          <!-- Per-test replayability detail for needs_config and partial -->
+                          <div v-if="replayability.details?.length" class="space-y-1 mt-1">
+                            <template v-for="(d, idx) in replayability.details.filter(d => d.status !== 'replayable').slice(0, 6)" :key="idx">
+                              <div class="flex items-center gap-2 text-[11px]">
+                                <span class="inline-flex items-center px-1 py-0 rounded text-[9px] font-medium"
+                                  :class="{
+                                    'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300': d.status === 'needs_config',
+                                    'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300': d.status === 'partial',
+                                  }"
+                                >{{ d.status === 'needs_config' ? 'config' : 'partial' }}</span>
+                                <span class="text-slate-700 dark:text-slate-300 truncate max-w-[200px]">{{ d.test_name }}</span>
+                                <span v-if="d.reason" class="text-slate-400 dark:text-slate-500 truncate max-w-[220px]">&mdash; {{ d.reason }}</span>
+                              </div>
+                            </template>
+                            <p v-if="replayability.details.filter(d => d.status !== 'replayable').length > 6" class="text-[10px] text-slate-400">
+                              +{{ replayability.details.filter(d => d.status !== 'replayable').length - 6 }} more
+                            </p>
                           </div>
                         </div>
                       </div>
@@ -1390,7 +1530,8 @@
                               }"
                             >{{ dp.type }}</span>
                             <code class="font-mono text-slate-600 dark:text-slate-300">{{ dp.expression }}</code>
-                            <span class="text-[10px] text-amber-500 dark:text-amber-400">→ generated at runtime</span>
+                            <span v-if="dp.example_value" class="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">&rarr; {{ dp.example_value }}</span>
+                            <span v-else class="text-[10px] text-amber-500 dark:text-amber-400">&rarr; generated at runtime</span>
                           </div>
                           <p class="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
                             These values are generated dynamically during execution — they are not frozen at import time.
@@ -1423,6 +1564,7 @@
                               }"
                             >{{ fc.kind }}</span>
                             <code class="font-mono text-slate-600 dark:text-slate-300">{{ fc.expression }}</code>
+                            <span v-if="fc.count > 1" class="inline-flex items-center px-1 py-0 rounded text-[9px] font-medium bg-slate-200 text-slate-600 dark:bg-slate-600 dark:text-slate-300">&times;{{ fc.count }}</span>
                           </div>
                           <p v-if="frameworkConstructs.length > 8" class="text-[10px] text-slate-400">+{{ frameworkConstructs.length - 8 }} more</p>
                           <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
@@ -1440,21 +1582,40 @@
                             <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">
                               {{ unresolvedExpressions.length }}
                             </span>
+                            <!-- Severity summary badges -->
+                            <span v-if="unresolvedBySeverity.blocking" class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-red-200 text-red-800 dark:bg-red-800/40 dark:text-red-200">{{ unresolvedBySeverity.blocking }} blocking</span>
+                            <span v-if="unresolvedBySeverity['execution-risk']" class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-medium bg-orange-200 text-orange-800 dark:bg-orange-800/40 dark:text-orange-200">{{ unresolvedBySeverity['execution-risk'] }} exec-risk</span>
                           </div>
                         </div>
-                        <div class="px-4 py-3 space-y-1.5">
+                        <div class="px-4 py-3 space-y-2">
                           <div
                             v-for="(ue, i) in unresolvedExpressions.slice(0, 10)"
                             :key="i"
-                            class="flex items-center gap-2 text-xs"
+                            class="space-y-0.5"
                           >
-                            <code class="font-mono text-red-600 dark:text-red-400">{{ ue.expression }}</code>
-                            <span class="text-[10px] text-slate-400">({{ ue.context }})</span>
+                            <div class="flex items-center gap-2 text-xs">
+                              <!-- Severity badge -->
+                              <span class="inline-flex items-center px-1.5 py-0 rounded text-[9px] font-medium flex-shrink-0"
+                                :class="{
+                                  'bg-red-200 text-red-800 dark:bg-red-800/40 dark:text-red-200': ue.severity === 'blocking',
+                                  'bg-orange-200 text-orange-800 dark:bg-orange-800/40 dark:text-orange-200': ue.severity === 'execution-risk',
+                                  'bg-amber-200 text-amber-800 dark:bg-amber-800/40 dark:text-amber-200': ue.severity === 'assertion-risk',
+                                  'bg-slate-200 text-slate-600 dark:bg-slate-600/40 dark:text-slate-300': ue.severity === 'low-impact' || !ue.severity,
+                                }"
+                              >{{ ue.severity || 'unknown' }}</span>
+                              <code class="font-mono text-red-600 dark:text-red-400 truncate max-w-[280px]">{{ ue.expression }}</code>
+                              <span class="text-[10px] text-slate-400 flex-shrink-0">({{ ue.context }})</span>
+                            </div>
+                            <!-- Source file -->
+                            <div v-if="ue.source_file" class="pl-[70px] text-[10px] text-slate-400 dark:text-slate-500 font-mono truncate">
+                              {{ ue.source_file }}
+                            </div>
+                            <!-- Suggested fix -->
+                            <div v-if="ue.suggested_fix" class="pl-[70px] flex items-center gap-1 text-[10px] text-blue-600 dark:text-blue-400">
+                              <span class="font-medium">Fix:</span> {{ ue.suggested_fix }}
+                            </div>
                           </div>
                           <p v-if="unresolvedExpressions.length > 10" class="text-[10px] text-slate-400">+{{ unresolvedExpressions.length - 10 }} more</p>
-                          <p class="text-[10px] text-red-500 dark:text-red-400 mt-1">
-                            These expressions could not be fully resolved. They may need manual review.
-                          </p>
                         </div>
                       </div>
 
@@ -1637,6 +1798,7 @@ import {
   BoltIcon,
   PlayIcon,
   ClockIcon,
+  ArrowTopRightOnSquareIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, SearchInput, EmptyState, LoadingSpinner } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
@@ -1667,6 +1829,11 @@ const githubImportResult = ref(null)
 const githubImportError = ref('')
 const expandedSuites = ref(new Set())
 const showPipelineTrace = ref(false)
+const expandedConfidence = ref({})
+
+const toggleConfidencePanel = (key) => {
+  expandedConfidence.value = { ...expandedConfidence.value, [key]: !expandedConfidence.value[key] }
+}
 const githubImport = ref({
   repoUrl: '',
   projectName: '',
@@ -1765,6 +1932,16 @@ const dynamicPatterns = computed(() => {
 // Computed: unresolved expressions from AST parser
 const unresolvedExpressions = computed(() => {
   return classifiedVars.value?.unresolved || []
+})
+
+// Computed: unresolved expression counts grouped by severity
+const unresolvedBySeverity = computed(() => {
+  const counts = {}
+  for (const ue of unresolvedExpressions.value) {
+    const sev = ue.severity || 'unknown'
+    counts[sev] = (counts[sev] || 0) + 1
+  }
+  return counts
 })
 
 // Computed: framework constructs (reclassified from unresolved — Issue 2)
@@ -2084,6 +2261,40 @@ const formatImportState = (state) => {
     source_linked_only: 'Source Only',
   }
   return labels[state] || state || 'Unknown'
+}
+
+const formatRouteBehavior = (behavior) => {
+  const labels = {
+    fetch_and_continue: 'Intercept & Continue',
+    fulfill: 'Mock Response',
+    abort: 'Block Request',
+    continue: 'Passthrough',
+    fetch: 'Fetch Original',
+    fallback: 'Fallback',
+  }
+  return labels[behavior] || behavior || 'Unknown'
+}
+
+const formatClassification = (classification) => {
+  const labels = {
+    ui_flow: 'UI Flow',
+    api_test: 'API Test',
+    network_routing: 'Network Routing',
+    framework_behavior: 'Framework Behavior',
+    hybrid: 'Hybrid',
+  }
+  return labels[classification] || classification || ''
+}
+
+const classificationStyle = (classification) => {
+  const styles = {
+    ui_flow: 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300',
+    api_test: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
+    network_routing: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+    framework_behavior: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300',
+    hybrid: 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300',
+  }
+  return styles[classification] || 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
 }
 
 const tagColor = (tag) => {

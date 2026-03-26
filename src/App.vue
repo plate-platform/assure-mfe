@@ -108,7 +108,7 @@ function handleLogout() {
       </nav>
 
       <!-- Main Content -->
-      <main :class="[isStandalone ? 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6' : 'p-6']">
+      <main :class="[isStandalone ? 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6' : 'px-2 py-2']">
         <RouterView />
       </main>
     </div>

@@ -566,14 +566,21 @@
                             step.action === 'scroll' ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300' :
                             step.action === 'wait' ? 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300' :
                             step.action?.startsWith('api_') ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300' :
+                            step.action?.startsWith('extract') ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300' :
                             step.action?.startsWith('assert') ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' :
                             (step.type === 'unresolved_helper' || step.type === 'helper_call') ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
+                            step.type === 'network_route' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' :
                             'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
                           ]">{{ step.action || step.type || '—' }}</span>
                           <span v-if="step.metadata?.ai_expanded" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" :title="'AI-expanded from ' + step.metadata.ai_source + ' (confidence: ' + step.metadata.ai_confidence + '%)'">AI</span>
+                          <span v-if="step.metadata?.non_executable" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" title="This step cannot be executed as a UI action">&#9888; Non-executable</span>
                         </td>
                         <td class="px-4 py-2.5 text-slate-700 dark:text-slate-300 text-sm">
                           <span>{{ formatStepAction(step) }}</span>
+                          <div v-if="step.metadata?.source_file" class="mt-0.5 text-[10px] font-mono text-slate-400 dark:text-slate-500 truncate max-w-[300px]" :title="step.metadata.source_file + (step.metadata.class_name ? ' → ' + step.metadata.class_name + '.' + step.metadata.method_name + '()' : '')">
+                            <template v-if="step.metadata.class_name">{{ step.metadata.source_file }} → {{ step.metadata.class_name }}.{{ step.metadata.method_name }}()</template>
+                            <template v-else>{{ step.metadata.source_file }}</template>
+                          </div>
                         </td>
                         <td class="px-4 py-2.5">
                           <div class="flex items-center gap-2">
@@ -825,14 +832,21 @@
                           <span :class="[
                             'inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
                             step.action?.startsWith('api_') ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300' :
+                            step.action?.startsWith('extract') ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300' :
                             step.action?.startsWith('assert') ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' :
                             (step.type === 'unresolved_helper' || step.type === 'helper_call') ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
+                            step.type === 'network_route' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' :
                             'font-mono text-purple-600 dark:text-purple-400'
                           ]">{{ step.action || step.type }}</span>
                           <span v-if="step.metadata?.ai_expanded" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" :title="'AI-expanded from ' + step.metadata.ai_source + ' (confidence: ' + step.metadata.ai_confidence + '%)'">AI</span>
+                          <span v-if="step.metadata?.non_executable" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" title="This step cannot be executed as a UI action">&#9888; Non-executable</span>
                         </td>
                         <td class="px-4 py-2 text-slate-700 dark:text-slate-300">
                           {{ step.description || '-' }}
+                          <div v-if="step.metadata?.source_file" class="mt-0.5 text-[10px] font-mono text-slate-400 dark:text-slate-500 truncate max-w-[300px]" :title="step.metadata.source_file + (step.metadata.class_name ? ' → ' + step.metadata.class_name + '.' + step.metadata.method_name + '()' : '')">
+                            <template v-if="step.metadata.class_name">{{ step.metadata.source_file }} → {{ step.metadata.class_name }}.{{ step.metadata.method_name }}()</template>
+                            <template v-else>{{ step.metadata.source_file }}</template>
+                          </div>
                         </td>
                         <td class="px-4 py-2">
                           <div class="flex items-center gap-2">

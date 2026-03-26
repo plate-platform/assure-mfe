@@ -225,6 +225,12 @@
     <!-- Steps List -->
     <div class="space-y-1.5">
       <template v-for="(step, idx) in localSteps" :key="step._key || idx">
+      <!-- Phase group header -->
+      <div v-if="phaseHeader(idx)" class="flex items-center gap-2 px-1 py-1.5">
+        <div class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></div>
+        <span class="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400 whitespace-nowrap">{{ phaseHeader(idx) }}</span>
+        <div class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></div>
+      </div>
       <div
         draggable="true"
         @dragstart="onDragStart(idx, $event)"
@@ -269,8 +275,8 @@
             <div v-if="step.type === 'unresolved_helper' || step.type === 'helper_call'" class="mt-1 flex items-start gap-1.5 text-[11px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded px-2 py-1.5">
               <ExclamationTriangleIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
               <div>
-                <p class="font-medium">Helper unresolved: {{ step.action }}()</p>
-                <p class="text-red-500 dark:text-red-400/80 mt-0.5">{{ step.metadata?.import_note || 'Edit this step to replace it with concrete actions (fill, click, etc.).' }}</p>
+                <p class="font-medium">{{ idx === 0 ? 'Cannot run this test yet' : 'Helper unresolved: ' + step.action + '()' }}</p>
+                <p class="text-red-500 dark:text-red-400/80 mt-0.5">{{ idx === 0 ? 'The first step is an unresolved helper (' + step.action + '). This test cannot execute until this step is replaced with concrete actions or API configuration.' : (step.metadata?.import_note || 'Edit this step to replace it with concrete actions (fill, click, etc.).') }}</p>
               </div>
             </div>
             <!-- AI-expanded step info banner -->
@@ -280,6 +286,17 @@
                 <p class="font-medium">AI-expanded from {{ step.metadata.ai_source }}</p>
                 <p class="text-violet-500 dark:text-violet-400/80 mt-0.5">Confidence: {{ step.metadata.ai_confidence }}% — Review this step to verify correctness.</p>
               </div>
+            </div>
+            <!-- Network route step metadata banner -->
+            <div v-else-if="step.type === 'network_route' && step.metadata?.route_url" class="mt-1 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span v-if="step.metadata.route_alias" class="font-semibold">{{ step.metadata.route_alias }}</span>
+                <span v-if="step.metadata.http_method" class="px-1 py-0.5 rounded text-[9px] font-bold uppercase bg-amber-200 text-amber-800 dark:bg-amber-800 dark:text-amber-200">{{ step.metadata.http_method }}</span>
+                <span v-if="step.metadata.route_behavior" class="px-1 py-0.5 rounded text-[9px] font-medium bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400">{{ step.metadata.route_behavior.replace(/_/g, ' ') }}</span>
+                <span v-if="step.metadata.route_url_resolved === false" class="px-1 py-0.5 rounded text-[9px] font-medium bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-400">unresolved</span>
+              </div>
+              <p class="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400 truncate" :title="step.metadata.route_url">{{ step.metadata.route_url }}</p>
+              <p v-if="step.metadata.route_variable && !step.metadata.route_url_resolved" class="mt-0.5 text-[10px] text-amber-500 dark:text-amber-500">Variable: <span class="font-mono">{{ step.metadata.route_variable }}</span></p>
             </div>
             <div v-else class="flex flex-wrap items-center gap-2 mt-1">
               <span :class="[
@@ -311,24 +328,37 @@
                 {{ step.metadata.matcher_expression }}
               </p>
             </div>
-            <!-- Step Provenance (enterprise) -->
-            <div v-if="step.metadata?.stage" class="mt-1">
+            <!-- Step Provenance — inline source line (always visible) -->
+            <div v-if="step.metadata?.source_file || step.metadata?.class_name" class="mt-1 flex items-center gap-2 flex-wrap">
+              <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500">
+                <template v-if="step.metadata.class_name && step.metadata.method_name">
+                  {{ step.metadata.source_file }} → {{ step.metadata.class_name }}.{{ step.metadata.method_name }}()
+                </template>
+                <template v-else>
+                  {{ step.metadata.source_file }}
+                </template>
+              </span>
+              <span v-if="step.metadata?.confidence" class="px-1 rounded text-[9px] font-medium"
+                :class="step.metadata.confidence >= 80 ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' : step.metadata.confidence >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'"
+              >{{ step.metadata.confidence }}%</span>
+              <!-- Expandable detail -->
               <button
+                v-if="step.metadata?.extraction_path || step.metadata?.confidence_reason"
                 @click="step._showProvenance = !step._showProvenance"
-                class="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 font-medium transition-colors"
+                class="text-[9px] text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors"
               >
-                <ChevronRightIcon class="h-3 w-3 transition-transform" :class="{ 'rotate-90': step._showProvenance }" />
-                Provenance
-                <span v-if="step.metadata.confidence" class="ml-1 px-1 rounded text-[9px]" :class="step.metadata.confidence >= 80 ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' : step.metadata.confidence >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'">{{ step.metadata.confidence }}%</span>
+                <ChevronRightIcon class="h-2.5 w-2.5 inline transition-transform" :class="{ 'rotate-90': step._showProvenance }" />
+                details
               </button>
-              <div v-if="step._showProvenance" class="mt-1 text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded px-2.5 py-1.5 space-y-0.5">
-                <p v-if="step.metadata.source_file"><span class="font-medium text-slate-600 dark:text-slate-300">Source:</span> {{ step.metadata.source_file }}</p>
-                <p v-if="step.metadata.class_name"><span class="font-medium text-slate-600 dark:text-slate-300">Class:</span> {{ step.metadata.class_name }}</p>
-                <p v-if="step.metadata.method_name"><span class="font-medium text-slate-600 dark:text-slate-300">Method:</span> {{ step.metadata.method_name }}</p>
-                <p v-if="step.metadata.extraction_path"><span class="font-medium text-slate-600 dark:text-slate-300">Path:</span> {{ step.metadata.extraction_path }}</p>
-                <p v-if="step.metadata.stage"><span class="font-medium text-slate-600 dark:text-slate-300">Stage:</span> {{ step.metadata.stage }}</p>
-                <p v-if="step.metadata.confidence_reason"><span class="font-medium text-slate-600 dark:text-slate-300">Confidence:</span> {{ step.metadata.confidence }}% — {{ step.metadata.confidence_reason }}</p>
-              </div>
+            </div>
+            <div v-if="step._showProvenance && step.metadata" class="mt-1 text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded px-2.5 py-1.5 space-y-0.5">
+              <p v-if="step.metadata.extraction_path"><span class="font-medium text-slate-600 dark:text-slate-300">Path:</span> {{ step.metadata.extraction_path }}</p>
+              <p v-if="step.metadata.stage"><span class="font-medium text-slate-600 dark:text-slate-300">Stage:</span> {{ step.metadata.stage }}</p>
+              <p v-if="step.metadata.confidence_reason"><span class="font-medium text-slate-600 dark:text-slate-300">Confidence:</span> {{ step.metadata.confidence }}% — {{ step.metadata.confidence_reason }}</p>
+              <p v-if="step.metadata.route_url"><span class="font-medium text-slate-600 dark:text-slate-300">Route URL:</span> {{ step.metadata.route_url }}</p>
+              <p v-if="step.metadata.route_alias"><span class="font-medium text-slate-600 dark:text-slate-300">Route alias:</span> {{ step.metadata.route_alias }}</p>
+              <p v-if="step.metadata.route_behavior"><span class="font-medium text-slate-600 dark:text-slate-300">Behavior:</span> {{ step.metadata.route_behavior }}</p>
+              <p v-if="step.metadata.execution_order"><span class="font-medium text-slate-600 dark:text-slate-300">Execution order:</span> {{ step.metadata.execution_order }}</p>
             </div>
           </template>
 
@@ -1214,6 +1244,7 @@ async function stopRecording() {
 function actionBadgeClass(action) {
   const a = (action || '').toLowerCase()
   if (a.startsWith('api_')) return 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300'
+  if (a.startsWith('extract')) return 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300'
   if (a.startsWith('assert')) return 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300'
   if (a === 'unresolved_helper' || a === 'helper_call') return 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
   switch (a) {
@@ -1224,6 +1255,25 @@ function actionBadgeClass(action) {
     case 'wait': return 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
     default: return 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
   }
+}
+
+// Phase grouping: returns a phase header label when the current step
+// starts a new execution phase compared to the previous step.
+const phaseLabels = {
+  api_setup: '⚡ Running API setup',
+  browser: '🌐 Launching browser',
+  verification: '✅ Verification',
+}
+
+function phaseHeader(idx) {
+  const step = localSteps.value[idx]
+  const phase = step?.metadata?.execution_phase
+  if (!phase) return null
+  // Show header for the first step or when phase changes
+  if (idx === 0) return phaseLabels[phase] || null
+  const prevPhase = localSteps.value[idx - 1]?.metadata?.execution_phase
+  if (phase !== prevPhase) return phaseLabels[phase] || null
+  return null
 }
 
 function formatJsonBody(body) {
