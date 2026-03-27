@@ -5,6 +5,7 @@ class AssureAPI {
   constructor() {
     this.config = window.__ASSURE_CONFIG__ || window.__PLATE_CONFIG__ || {}
     this.baseURL = this.config.ASSURE_API_URL || 'http://localhost:8085/api/v1'
+    this.requestTimeoutMs = Number(this.config.REQUEST_TIMEOUT_MS || 12000)
   }
 
   // Get auth token from various sources
@@ -49,14 +50,25 @@ class AssureAPI {
       headers['Authorization'] = `Bearer ${token}`
     }
 
-    // Support AbortSignal for request cancellation
+    // Support AbortSignal for request cancellation with a default timeout
     const fetchOptions = { ...options, headers }
+    const timeoutController = new AbortController()
+    const timeoutId = setTimeout(() => timeoutController.abort(), this.requestTimeoutMs)
+
     if (options.signal) {
-      fetchOptions.signal = options.signal
+      // If caller already passed a signal, preserve it and still enforce timeout
+      if (options.signal.aborted) {
+        clearTimeout(timeoutId)
+        throw new Error('Request aborted')
+      }
+      options.signal.addEventListener('abort', () => timeoutController.abort(), { once: true })
     }
+    fetchOptions.signal = timeoutController.signal
 
     try {
       const response = await fetch(url, fetchOptions)
+
+      clearTimeout(timeoutId)
 
       if (!response.ok) {
         const error = await response.json().catch(() => ({ error: response.statusText }))
@@ -68,6 +80,11 @@ class AssureAPI {
       if (!text) return null
       return JSON.parse(text)
     } catch (error) {
+      if (error?.name === 'AbortError') {
+        const timeoutErr = new Error(`Request timed out after ${this.requestTimeoutMs}ms`)
+        console.error(`API Timeout [${endpoint}]:`, timeoutErr)
+        throw timeoutErr
+      }
       console.error(`API Error [${endpoint}]:`, error)
       throw error
     }

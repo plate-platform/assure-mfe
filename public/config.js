@@ -20,6 +20,7 @@ window.__ASSURE_CONFIG__ = {
   // Features
   ENABLE_DARK_MODE: true,
 
-  // Refresh intervals (in milliseconds)
+  // Network and refresh intervals (in milliseconds)
+  REQUEST_TIMEOUT_MS: 12000,
   REFRESH_INTERVAL: 30000, // 30 seconds
 }
