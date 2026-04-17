@@ -25,7 +25,9 @@ export default defineConfig({
   },
   server: {
     port: 3003,
-    cors: true
+    strictPort: true,
+    cors: true,
+    hmr: { port: 3003 }
   },
   build: {
     target: 'esnext',
