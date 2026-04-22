@@ -5,6 +5,25 @@
       <div class="flex items-center gap-2">
         <span class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Steps Editor</span>
         <span class="text-xs text-slate-400">({{ localSteps.length }} steps)</span>
+        <!-- View Mode Toggle -->
+        <div class="flex items-center rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden ml-1">
+          <button
+            @click="viewMode = 'ui'"
+            :class="['px-2.5 py-1 text-xs font-medium transition-colors flex items-center gap-1', viewMode === 'ui' ? 'bg-purple-600 text-white' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200']"
+            title="UI steps view"
+          >
+            <Bars3Icon class="h-3 w-3" />
+            UI
+          </button>
+          <button
+            @click="switchToCodeMode"
+            :class="['px-2.5 py-1 text-xs font-medium transition-colors flex items-center gap-1 border-l border-slate-200 dark:border-slate-700', viewMode === 'code' ? 'bg-purple-600 text-white' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200']"
+            title="Inline code editor"
+          >
+            <CodeBracketIcon class="h-3 w-3" />
+            Code
+          </button>
+        </div>
       </div>
       <div class="flex items-center gap-1.5">
         <button
@@ -223,6 +242,7 @@
     </div>
 
     <!-- Steps List -->
+    <template v-if="viewMode === 'ui'">
     <div class="space-y-1.5">
       <template v-for="(step, idx) in localSteps" :key="step._key || idx">
       <!-- Phase group header -->
@@ -231,7 +251,13 @@
         <span class="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400 whitespace-nowrap">{{ phaseHeader(idx) }}</span>
         <div class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></div>
       </div>
+      <!-- Setup info banner — beforeEach context, not an editable step -->
+      <div v-if="step.type === 'setup_info'" class="flex items-center gap-2 px-3 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 italic">
+        <InformationCircleIcon class="h-3.5 w-3.5 flex-shrink-0 text-slate-400" />
+        {{ step.description }}
+      </div>
       <div
+        v-else
         draggable="true"
         @dragstart="onDragStart(idx, $event)"
         @dragover.prevent="onDragOver(idx, $event)"
@@ -270,9 +296,25 @@
         <div class="flex-1 min-w-0">
           <!-- View Mode -->
           <template v-if="editingStep !== idx">
-            <p class="text-sm font-medium" :class="step.type === 'unresolved_helper' || step.type === 'helper_call' ? 'text-red-600 dark:text-red-400' : step.metadata?.ai_expanded ? 'text-violet-600 dark:text-violet-400' : 'text-slate-900 dark:text-white'">{{ step.description || step.action || 'Step ' + (idx + 1) }}</p>
+            <p class="text-sm font-medium" :class="step.type === 'unresolved_helper' || step.type === 'helper_call' || step.type === 'unresolved_locator' ? 'text-red-600 dark:text-red-400' : step.metadata?.ai_expanded ? 'text-violet-600 dark:text-violet-400' : 'text-slate-900 dark:text-white'">{{ step.description || step.action || 'Step ' + (idx + 1) }}</p>
+            <!-- Unresolved locator variable warning banner -->
+            <div v-if="step.type === 'unresolved_locator'" class="mt-1 flex items-start gap-1.5 text-[11px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded px-2 py-1.5">
+              <ExclamationTriangleIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">Unresolved Locator Reference: {{ step.action }}</p>
+                <p class="text-red-500 dark:text-red-400/80 mt-0.5">{{ step.metadata?.import_note || 'Locator variable reference could not be resolved. Edit this step to replace it with a concrete action.' }}</p>
+              </div>
+            </div>
+            <!-- Framework-runtime POM step — selector executed by framework runtime, not natively replayed -->
+            <div v-else-if="step.metadata?.pom_unresolved" class="mt-1 flex items-start gap-1.5 text-[11px] text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded px-2 py-1.5">
+              <InformationCircleIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">Runs via {{ step.metadata?.runtime_framework || step.metadata?.framework || 'framework' }} runtime</p>
+                <p class="text-blue-500 dark:text-blue-400/80 mt-0.5">{{ step.metadata?.import_note || 'Selector is a POM method call executed by the framework runtime.' }}</p>
+              </div>
+            </div>
             <!-- Unresolved helper warning banner -->
-            <div v-if="step.type === 'unresolved_helper' || step.type === 'helper_call'" class="mt-1 flex items-start gap-1.5 text-[11px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded px-2 py-1.5">
+            <div v-else-if="step.type === 'unresolved_helper' || step.type === 'helper_call'" class="mt-1 flex items-start gap-1.5 text-[11px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded px-2 py-1.5">
               <ExclamationTriangleIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
               <div>
                 <p class="font-medium">{{ idx === 0 ? 'Cannot run this test yet' : 'Helper unresolved: ' + step.action + '()' }}</p>
@@ -287,6 +329,40 @@
                 <p class="text-violet-500 dark:text-violet-400/80 mt-0.5">Confidence: {{ step.metadata.ai_confidence }}% — Review this step to verify correctness.</p>
               </div>
             </div>
+            <!-- Agent Bridge: pending suggestion banner (requires user review) -->
+            <div v-else-if="step.metadata?.agent_suggestion_pending" class="mt-1 flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5">
+              <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div class="flex-1 min-w-0">
+                <p class="font-medium">AI suggestion available — review required</p>
+                <p class="text-amber-500 dark:text-amber-400/80 mt-0.5">
+                  Confidence: {{ Math.round((step.metadata.agent_confidence || 0) * 100) }}%
+                  <span v-if="step.metadata.agent_repaired_selector"> · Suggested: <span class="font-mono">{{ step.metadata.agent_repaired_selector }}</span></span>
+                  <span v-if="step.metadata.agent_strategy"> · Strategy: {{ step.metadata.agent_strategy }}</span>
+                </p>
+                <div class="flex gap-2 mt-1.5">
+                  <button
+                    @click="$emit('accept-agent-suggestion', idx)"
+                    class="px-2 py-0.5 rounded text-[10px] font-medium bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/40 dark:text-green-300 dark:hover:bg-green-900/70 transition-colors"
+                  >Accept</button>
+                  <button
+                    @click="$emit('reject-agent-suggestion', idx)"
+                    class="px-2 py-0.5 rounded text-[10px] font-medium bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/70 transition-colors"
+                  >Reject</button>
+                </div>
+              </div>
+            </div>
+            <!-- Agent Bridge: auto-healed step banner -->
+            <div v-else-if="step.metadata?.agent_healed" class="mt-1 flex items-start gap-1.5 text-[11px] text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded px-2 py-1.5">
+              <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">AI Healed<span v-if="step.metadata.auto_applied"> — auto-applied</span></p>
+                <p class="text-green-500 dark:text-green-400/80 mt-0.5">
+                  Confidence: {{ Math.round((step.metadata.agent_confidence || 0) * 100) }}%
+                  <span v-if="step.metadata.original_selector"> · <span class="font-mono line-through opacity-60">{{ step.metadata.original_selector }}</span> → <span class="font-mono">{{ step.selector }}</span></span>
+                  <span v-if="step.metadata.agent_strategy"> · {{ step.metadata.agent_strategy }}</span>
+                </p>
+              </div>
+            </div>
             <!-- Network route step metadata banner -->
             <div v-else-if="step.type === 'network_route' && step.metadata?.route_url" class="mt-1 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5">
               <div class="flex items-center gap-2 flex-wrap">
@@ -298,6 +374,60 @@
               <p class="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400 truncate" :title="step.metadata.route_url">{{ step.metadata.route_url }}</p>
               <p v-if="step.metadata.route_variable && !step.metadata.route_url_resolved" class="mt-0.5 text-[10px] text-amber-500 dark:text-amber-500">Variable: <span class="font-mono">{{ step.metadata.route_variable }}</span></p>
             </div>
+            <!-- js_eval: DOM-context execution of locator.evaluate(inline fn) -->
+            <div v-else-if="step.type === 'js_eval'" class="mt-1 flex items-start gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded px-2 py-1.5">
+              <CodeBracketIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">JS Evaluation — Executes in browser (DOM context)</p>
+                <p class="mt-0.5 font-mono text-emerald-600 dark:text-emerald-400 truncate" :title="step.metadata?.fn_source">{{ step.metadata?.fn_source }}</p>
+                <p class="mt-0.5">Element: <span class="font-mono">{{ step.selector }}</span></p>
+              </div>
+            </div>
+            <!-- page_eval: page-context execution of page.evaluate(() => fn) -->
+            <div v-else-if="step.type === 'page_eval'" class="mt-1 flex items-start gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded px-2 py-1.5">
+              <CodeBracketIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">JS Evaluation — Executes in page context</p>
+                <p class="mt-0.5 font-mono text-emerald-600 dark:text-emerald-400 truncate" :title="step.metadata?.fn_source">{{ step.metadata?.fn_source }}</p>
+              </div>
+            </div>
+            <!-- code_exec: self-contained raw Playwright source run via PlaywrightNodeAdapter -->
+            <div v-else-if="step.type === 'code_exec'" class="mt-1 flex items-start gap-1.5 text-[11px] text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded px-2 py-1.5">
+              <CodeBracketIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">Executed as Code — Self-contained Playwright step</p>
+                <p class="mt-0.5 font-mono text-teal-600 dark:text-teal-400 truncate" :title="step.metadata?.raw_source">{{ step.metadata?.raw_source }}</p>
+              </div>
+            </div>
+            <!-- repo_runtime_required: runs via framework CLI from original repo -->
+            <div v-else-if="step.type === 'framework_runtime_required' && step.metadata?.capability === 'repo_runtime_required'" class="mt-1 flex items-start gap-1.5 text-[11px] text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 rounded px-2 py-1.5">
+              <CodeBracketIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">Runs via {{ step.metadata?.runtime_framework || step.metadata?.framework || 'framework' }} runtime</p>
+                <p class="mt-0.5">{{ step.metadata?.helper_label || step.target || step.action }} — native translation not available. This test runs through <span class="font-mono">{{ step.metadata?.fallback_cmd || (step.metadata?.runtime_framework || 'framework') + ' test runner' }}</span> from the original repo.</p>
+                <p v-if="step.metadata?.raw_source" class="mt-0.5 font-mono text-indigo-600 dark:text-indigo-400 truncate" :title="step.metadata.raw_source">{{ step.metadata.raw_source }}</p>
+              </div>
+            </div>
+            <!-- framework_runtime_required: needs Assure's framework compatibility runtime -->
+            <div v-else-if="step.type === 'framework_runtime_required'" class="mt-1 flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5">
+              <ExclamationTriangleIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <div>
+                <p class="font-medium">{{ `Requires Assure's ${step.metadata?.runtime_framework || step.metadata?.framework || 'framework'} Compatibility Runtime` }}</p>
+                <p class="mt-0.5">{{
+                  step.metadata?.capability === 'selenium_unresolved_assert' ? 'Assertion target could not be resolved — will run via Selenium runtime.' :
+                  step.metadata?.capability === 'selenium_explicit_wait'    ? 'Explicit wait (WebDriverWait) — handled by Selenium runtime.' :
+                  step.metadata?.capability === 'selenium_execute_script'   ? 'JavaScript execution via driver.executeScript() — handled by Selenium runtime.' :
+                  step.metadata?.capability === 'selenium_fluent_wait'      ? 'Fluent wait — handled by Selenium runtime.' :
+                  step.metadata?.capability === 'selenium_switch_context'   ? 'Context switch (frame/window/alert) — handled by Selenium runtime.' :
+                  step.metadata?.capability === 'selenium_composite_action' ? 'Composite mouse/keyboard action (Actions API) — handled by Selenium runtime.' :
+                  step.metadata?.capability === 'multi_context' ? 'Creates a separate browser context (e.g. a second logged-in user). Requires the Playwright runtime adapter.' :
+                  step.metadata?.capability === 'browser_context_control' ? 'Controls browser-level context lifecycle. Requires the Playwright runtime adapter.' :
+                  step.metadata?.capability === 'evaluate_complex' ? 'locator.evaluate() with complex function or XPath-resolved selector. Requires the Playwright runtime adapter.' :
+                  'Requires the framework runtime adapter.'
+                }}</p>
+                <p v-if="step.metadata?.raw_source" class="mt-0.5 font-mono text-amber-600 dark:text-amber-400 truncate" :title="step.metadata.raw_source">{{ step.metadata.raw_source }}</p>
+              </div>
+            </div>
             <div v-else class="flex flex-wrap items-center gap-2 mt-1">
               <span :class="[
                 'inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
@@ -307,7 +437,10 @@
                 <LinkIcon class="h-3 w-3 flex-shrink-0" />
                 {{ step.url }}
               </span>
-              <span v-if="step.selector" class="inline-flex items-center gap-1 text-xs text-slate-500 font-mono truncate max-w-[280px] cursor-pointer hover:text-purple-600" :title="step.selector" @click="startEditStep(idx)">
+              <!-- Never show POM method calls or unresolved locator selectors in the main row —
+                   these are import artifacts, not real DOM selectors. They appear in the debug
+                   provenance section below instead. -->
+              <span v-if="step.selector && step.type !== 'unresolved_locator' && !step.metadata?.pom_unresolved" class="inline-flex items-center gap-1 text-xs text-slate-500 font-mono truncate max-w-[280px] cursor-pointer hover:text-purple-600" :title="step.selector" @click="startEditStep(idx)">
                 <CursorArrowRaysIcon class="h-3 w-3 flex-shrink-0" />
                 {{ step.selector }}
               </span>
@@ -343,7 +476,7 @@
               >{{ step.metadata.confidence }}%</span>
               <!-- Expandable detail -->
               <button
-                v-if="step.metadata?.extraction_path || step.metadata?.confidence_reason"
+                v-if="step.metadata?.extraction_path || step.metadata?.confidence_reason || step.metadata?.pom_original_selector"
                 @click="step._showProvenance = !step._showProvenance"
                 class="text-[9px] text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors"
               >
@@ -359,6 +492,8 @@
               <p v-if="step.metadata.route_alias"><span class="font-medium text-slate-600 dark:text-slate-300">Route alias:</span> {{ step.metadata.route_alias }}</p>
               <p v-if="step.metadata.route_behavior"><span class="font-medium text-slate-600 dark:text-slate-300">Behavior:</span> {{ step.metadata.route_behavior }}</p>
               <p v-if="step.metadata.execution_order"><span class="font-medium text-slate-600 dark:text-slate-300">Execution order:</span> {{ step.metadata.execution_order }}</p>
+              <p v-if="step.metadata.pom_original_selector"><span class="font-medium text-slate-600 dark:text-slate-300">Original POM selector:</span> <span class="font-mono">{{ step.metadata.pom_original_selector }}</span></p>
+              <p v-if="step.metadata.import_note && (step.metadata.pom_unresolved || step.metadata.unresolved)"><span class="font-medium text-slate-600 dark:text-slate-300">Import note:</span> {{ step.metadata.import_note }}</p>
             </div>
           </template>
 
@@ -471,6 +606,37 @@
     <!-- Empty State -->
     <div v-if="localSteps.length === 0" class="text-center py-8 text-sm text-slate-500">
       <p>No steps yet. Click "Add Step" or "Record" to get started.</p>
+    </div>
+    </template>
+
+    <!-- Code Editor Mode -->
+    <div v-if="viewMode === 'code'" class="space-y-2">
+      <textarea
+        v-model="codeContent"
+        spellcheck="false"
+        class="w-full h-96 font-mono text-xs text-slate-200 bg-slate-900 dark:bg-slate-950 border border-slate-700 dark:border-slate-600 rounded-lg p-4 resize-y focus:outline-none focus:ring-2 focus:ring-purple-500 leading-relaxed"
+        placeholder="[]"
+      ></textarea>
+      <div v-if="codeError" class="flex items-center gap-2 px-3 py-2 bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-700 rounded-lg">
+        <ExclamationTriangleIcon class="h-4 w-4 text-red-500 flex-shrink-0" />
+        <p class="text-xs text-red-700 dark:text-red-300 font-mono">{{ codeError }}</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <button
+          @click="applyCodeChanges"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-purple-600 text-white hover:bg-purple-700 transition-colors"
+        >
+          <CheckIcon class="h-3.5 w-3.5" />
+          Apply Changes
+        </button>
+        <button
+          @click="viewMode = 'ui'"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600 transition-colors"
+        >
+          Discard
+        </button>
+        <span class="text-xs text-slate-400">Edit the JSON directly, then click "Apply Changes".</span>
+      </div>
     </div>
 
     <!-- Insert Step Modal -->
@@ -672,6 +838,7 @@ import {
   LinkIcon,
   VideoCameraIcon,
   ExclamationTriangleIcon,
+  CodeBracketIcon,
   Bars3Icon,
   EyeIcon,
   ShieldExclamationIcon,
@@ -679,6 +846,7 @@ import {
   XMarkIcon,
   ChevronRightIcon,
   SparklesIcon,
+  InformationCircleIcon,
 } from '@heroicons/vue/24/outline'
 import { assureApi } from '@/services/assureApi'
 import VariablesPanel from '@/components/VariablesPanel.vue'
@@ -690,7 +858,7 @@ const props = defineProps({
   projectId: { type: String, default: '' },
 })
 
-const emit = defineEmits(['steps-updated'])
+const emit = defineEmits(['steps-updated', 'accept-agent-suggestion', 'reject-agent-suggestion'])
 
 // Check if the test case is an API test (steps have api_* actions or test_type is 'api')
 const isAPITestCase = computed(() => {
@@ -709,6 +877,35 @@ const localSteps = ref(props.steps.map(s => ({ ...s, _key: ++keyCounter })))
 watch(() => props.steps, (newSteps) => {
   localSteps.value = newSteps.map(s => ({ ...s, _key: ++keyCounter }))
 })
+
+// Code editor mode
+const viewMode = ref('ui') // 'ui' | 'code'
+const codeContent = ref('')
+const codeError = ref('')
+
+function switchToCodeMode() {
+  const steps = localSteps.value.map(({ _key, ...rest }) => rest)
+  codeContent.value = JSON.stringify(steps, null, 2)
+  codeError.value = ''
+  viewMode.value = 'code'
+}
+
+function applyCodeChanges() {
+  codeError.value = ''
+  try {
+    const parsed = JSON.parse(codeContent.value)
+    if (!Array.isArray(parsed)) {
+      codeError.value = 'Steps must be a JSON array.'
+      return
+    }
+    localSteps.value = parsed.map(s => ({ ...s, _key: ++keyCounter }))
+    unsavedStepChanges.value = true
+    viewMode.value = 'ui'
+  } catch (e) {
+    codeError.value = `Invalid JSON: ${e.message}`
+  }
+}
+
 
 // Cleanup poll timer on unmount
 onUnmounted(() => {
@@ -873,7 +1070,7 @@ function onDrop(targetIdx) {
   const [moved] = localSteps.value.splice(fromIdx, 1)
   localSteps.value.splice(targetIdx, 0, moved)
   // Re-number steps
-  localSteps.value.forEach((s, i) => { s.step_number = i + 1 })
+  let n = 0; localSteps.value.forEach(s => { if (s.type !== 'setup_info') s.step_number = ++n })
   dragIdx.value = null
   dropTargetIdx.value = null
   persistSteps()
@@ -917,7 +1114,7 @@ function confirmInsert() {
   localSteps.value.splice(idx, 0, newStep)
 
   // Re-number steps
-  localSteps.value.forEach((s, i) => { s.step_number = i + 1 })
+  let n = 0; localSteps.value.forEach(s => { if (s.type !== 'setup_info') s.step_number = ++n })
   showInsertModal.value = false
   persistSteps()
 }
@@ -1227,7 +1424,7 @@ async function stopRecording() {
       }
       localSteps.value.splice(insertIdx, 0, ...newSteps)
       // Re-number steps
-      localSteps.value.forEach((s, i) => { s.step_number = i + 1 })
+      let n = 0; localSteps.value.forEach(s => { if (s.type !== 'setup_info') s.step_number = ++n })
       persistSteps()
     }
   } catch (err) {
@@ -1247,6 +1444,10 @@ function actionBadgeClass(action) {
   if (a.startsWith('extract')) return 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300'
   if (a.startsWith('assert')) return 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300'
   if (a === 'unresolved_helper' || a === 'helper_call') return 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+  if (a === 'js_eval' || a === 'page_eval') return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+  if (a === 'code_exec') return 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300'
+  if (a === 'repo_runtime_required') return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
+  if (a === 'framework_runtime_required') return 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
   switch (a) {
     case 'click': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
     case 'type': case 'fill': return 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'

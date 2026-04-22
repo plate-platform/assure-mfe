@@ -554,10 +554,27 @@
                     <!-- Import Result -->
                     <div v-if="githubImportResult" class="space-y-4">
                       <!-- Summary Banner -->
-                      <div class="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 p-4">
+                      <div class="rounded-xl border p-4"
+                        :class="{
+                          'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800': importOverallStatus === 'Import Successful',
+                          'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800': importOverallStatus === 'Runnable with Framework Support',
+                          'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800': importOverallStatus === 'Import Completed with Warnings' || importOverallStatus === 'Partial Import',
+                          'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800': importOverallStatus === 'Needs Review',
+                        }"
+                      >
                         <div class="flex items-center gap-2 mb-3">
-                          <CheckCircleIcon class="h-5 w-5 text-emerald-600" />
-                          <p class="text-sm font-medium text-emerald-700 dark:text-emerald-300">Import Successful!</p>
+                          <CheckCircleIcon v-if="importOverallStatus === 'Import Successful'" class="h-5 w-5 text-emerald-600" />
+                          <CheckCircleIcon v-else-if="importOverallStatus === 'Runnable with Framework Support'" class="h-5 w-5 text-blue-600" />
+                          <ExclamationTriangleIcon v-else-if="importOverallStatus === 'Import Completed with Warnings' || importOverallStatus === 'Partial Import'" class="h-5 w-5 text-amber-600" />
+                          <XCircleIcon v-else class="h-5 w-5 text-red-600" />
+                          <p class="text-sm font-semibold"
+                            :class="{
+                              'text-emerald-800 dark:text-emerald-300': importOverallStatus === 'Import Successful',
+                              'text-blue-800 dark:text-blue-300': importOverallStatus === 'Runnable with Framework Support',
+                              'text-amber-800 dark:text-amber-300': importOverallStatus === 'Import Completed with Warnings' || importOverallStatus === 'Partial Import',
+                              'text-red-800 dark:text-red-300': importOverallStatus === 'Needs Review',
+                            }"
+                          >{{ importOverallStatus }}</p>
                         </div>
                         <div class="grid grid-cols-2 gap-2 text-sm">
                           <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
@@ -581,9 +598,23 @@
                           <CheckCircleIcon class="h-3.5 w-3.5" />
                           Playwright config detected ({{ githubImportResult.language }})
                         </div>
-                        <div v-if="partialImportCount > 0" class="mt-2 flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                        <div v-if="frameworkRuntimeCount > 0" class="mt-2 flex items-center gap-1.5 text-xs text-blue-700 dark:text-blue-300">
+                          <InformationCircleIcon class="h-3.5 w-3.5" />
+                          {{ frameworkRuntimeCount }} test{{ frameworkRuntimeCount > 1 ? 's' : '' }} run via {{ importedFramework }} CLI (not native replay)
+                        </div>
+                        <div v-if="partialImportCount > 0" class="mt-1 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
                           <ExclamationTriangleIcon class="h-3.5 w-3.5" />
-                          {{ partialImportCount }} test{{ partialImportCount > 1 ? 's' : '' }} partially imported &mdash; some helper methods could not be resolved
+                          {{ partialImportCount }} test{{ partialImportCount > 1 ? 's' : '' }} need attention
+                        </div>
+                        <div v-if="githubImportResult.replayability_summary" class="mt-1 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                          <ClockIcon class="h-3.5 w-3.5" />
+                          {{ githubImportResult.replayability_summary }}
+                          <span v-if="githubImportResult.tests_require_review">&middot; {{ githubImportResult.tests_require_review }} tests require review</span>
+                        </div>
+                        <div v-if="githubImportResult.detected_base_url" class="mt-1 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                          <GlobeAltIcon class="h-3.5 w-3.5" />
+                          Base URL: <span class="font-mono">{{ githubImportResult.detected_base_url }}</span>
+                          <span v-if="githubImportResult.base_url_auto_detected" class="text-emerald-600 dark:text-emerald-400">(auto-detected)</span>
                         </div>
                         <!-- Enterprise: Project confidence & state -->
                         <div class="mt-2 flex items-center gap-3">
@@ -601,7 +632,7 @@
                             class="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full"
                             :class="{
                               'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300': githubImportResult.project_state === 'fully_imported',
-                              'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300': githubImportResult.project_state === 'needs_configuration',
+                              'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300': githubImportResult.project_state === 'needs_configuration' || githubImportResult.project_state === 'repo_runtime',
                               'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300': githubImportResult.project_state === 'partially_imported',
                               'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300': githubImportResult.project_state === 'source_linked_only',
                             }"
@@ -611,6 +642,42 @@
                           <span v-if="githubImportResult.pipeline_version" class="text-[10px] text-slate-400">
                             v{{ githubImportResult.pipeline_version }}
                           </span>
+                        </div>
+                      </div>
+
+                      <!-- Runtime Requirements (framework-runtime Playwright APIs — blue info, not warnings) -->
+                      <div v-if="partialDetails.framework_runtime_patterns?.length" class="rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-4">
+                        <div class="flex items-center gap-2 mb-2">
+                          <InformationCircleIcon class="h-5 w-5 text-blue-600" />
+                          <p class="text-sm font-medium text-blue-800 dark:text-blue-300">Runtime Requirements</p>
+                        </div>
+                        <p class="text-xs text-blue-700 dark:text-blue-300 mb-2">
+                          These tests use {{ importedFramework }} APIs that run via <span class="font-mono font-semibold">{{ frameworkRuntimeCmd }}</span> and are not natively replayed step-by-step. They are fully runnable.
+                        </p>
+                        <div class="flex flex-wrap gap-1">
+                          <span
+                            v-for="pat in partialDetails.framework_runtime_patterns"
+                            :key="pat"
+                            class="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-800/40 text-blue-700 dark:text-blue-300 font-mono"
+                          >{{ pat }}</span>
+                        </div>
+                      </div>
+
+                      <!-- Partial Import Details (genuine gaps that need attention) -->
+                      <div v-if="hasPartialDetails && (partialDetails.unresolved_helpers?.length || partialDetails.missing_fixtures?.length || partialDetails.missing_env_vars?.length || partialDetails.retry_wrappers?.length || partialDetails.unsupported_patterns?.length || partialDetails.auth_setup_dependencies?.length || partialDetails.unresolved_assertions?.length)"
+                        class="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-4">
+                        <div class="flex items-center gap-2 mb-2">
+                          <ExclamationTriangleIcon class="h-5 w-5 text-amber-600" />
+                          <p class="text-sm font-medium text-amber-800 dark:text-amber-300">Partial Import Details</p>
+                        </div>
+                        <div class="space-y-2 text-xs text-amber-800 dark:text-amber-200">
+                          <p v-if="partialDetails.unresolved_helpers?.length"><span class="font-semibold">Unresolved helpers:</span> {{ partialDetails.unresolved_helpers.join(', ') }}</p>
+                          <p v-if="partialDetails.missing_fixtures?.length"><span class="font-semibold">Missing fixtures:</span> {{ partialDetails.missing_fixtures.join(', ') }}</p>
+                          <p v-if="partialDetails.missing_env_vars?.length"><span class="font-semibold">Missing env vars:</span> {{ partialDetails.missing_env_vars.join(', ') }}</p>
+                          <p v-if="partialDetails.retry_wrappers?.length"><span class="font-semibold">Retry/wrapper patterns:</span> {{ partialDetails.retry_wrappers.join(', ') }}</p>
+                          <p v-if="partialDetails.unsupported_patterns?.length"><span class="font-semibold">Unsupported patterns:</span> {{ partialDetails.unsupported_patterns.join(', ') }}</p>
+                          <p v-if="partialDetails.auth_setup_dependencies?.length"><span class="font-semibold">Auth/setup dependencies:</span> {{ partialDetails.auth_setup_dependencies.join(', ') }}</p>
+                          <p v-if="partialDetails.unresolved_assertions?.length"><span class="font-semibold">Unresolved assertions:</span> {{ partialDetails.unresolved_assertions.join(', ') }}</p>
                         </div>
                       </div>
 
@@ -715,6 +782,14 @@
                                 />
                                 <BeakerIcon class="h-3.5 w-3.5 text-purple-500 flex-shrink-0" />
                                 <span class="text-sm text-slate-900 dark:text-white truncate">{{ suite.name }}</span>
+                                <span v-if="suite.suite_health"
+                                  class="inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded-full"
+                                  :class="{
+                                    'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300': suite.suite_health === 'fully_imported',
+                                    'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300': suite.suite_health === 'partial',
+                                    'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300': suite.suite_health === 'needs_review',
+                                  }"
+                                >{{ formatSuiteHealth(suite.suite_health) }}</span>
                               </div>
                               <div class="flex items-center gap-3 flex-shrink-0 ml-2">
                                 <span class="text-xs text-slate-500">{{ suite.test_count }} tests</span>
@@ -753,21 +828,22 @@
                                       class="px-1.5 py-0 rounded font-medium"
                                       :class="{
                                         'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300': test.import_state === 'fully_imported',
-                                        'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300': test.import_state === 'needs_configuration',
+                                        'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300': test.import_state === 'needs_configuration' || test.import_state === 'repo_runtime',
                                         'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300': test.import_state === 'partially_imported',
                                         'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300': test.import_state === 'source_linked_only',
                                       }"
-                                      :title="test.unresolved_deps?.length ? 'Unresolved: ' + test.unresolved_deps.map(d => d.name).join(', ') : ''"
+                                      :title="test.import_state === 'repo_runtime' ? `Runs via ${importedFramework} CLI` : test.unresolved_deps?.length ? 'Unresolved: ' + test.unresolved_deps.map(d => d.name).join(', ') : ''"
                                     >{{ formatImportState(test.import_state) }}</span>
                                     <span v-else-if="test.import_status"
                                       class="px-1.5 py-0 rounded font-medium"
                                       :class="{
                                         'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300': test.import_status === 'complete',
+                                        'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300': test.import_status === 'framework_runtime',
                                         'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300': test.import_status === 'partial',
                                         'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300': test.import_status === 'needs_review',
                                       }"
-                                      :title="test.unresolved_helpers?.length ? 'Unresolved: ' + test.unresolved_helpers.join(', ') : ''"
-                                    >{{ test.import_status === 'complete' ? 'Fully Imported' : test.import_status === 'partial' ? 'Partially Imported' : 'Needs Review' }}</span>
+                                      :title="test.import_status === 'framework_runtime' ? `Runs via ${importedFramework} CLI` : test.unresolved_helpers?.length ? 'Unresolved: ' + test.unresolved_helpers.join(', ') : ''"
+                                    >{{ test.import_status === 'complete' ? 'Fully Imported' : test.import_status === 'framework_runtime' ? 'CLI Runnable' : test.import_status === 'partial' ? 'Partially Imported' : 'Needs Review' }}</span>
                                     <span v-else-if="test.confidence != null && test.confidence < 100"
                                       class="px-1.5 py-0 rounded font-medium"
                                       :class="{
@@ -813,31 +889,31 @@
                                       </div>
                                     </div>
                                   </div>
-                                  <!-- Unsupported Pattern Warning Banner -->
-                                  <div v-if="test.unsupported_patterns?.length" class="mt-1.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 rounded-lg px-3 py-2">
+                                  <!-- Runtime Requirements Banner (framework-runtime Playwright APIs) -->
+                                  <div v-if="test.import_state === 'repo_runtime' || test.import_status === 'framework_runtime'" class="mt-1.5 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700/50 rounded-lg px-3 py-2">
                                     <div class="flex items-start gap-1.5">
-                                      <span class="text-amber-500 mt-0.5 flex-shrink-0">&#9888;</span>
+                                      <InformationCircleIcon class="h-3.5 w-3.5 text-blue-500 mt-0.5 flex-shrink-0" />
                                       <div class="min-w-0">
-                                        <p class="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                                          Network Routing Test — Framework-level interception detected
+                                        <p class="text-[11px] font-semibold text-blue-800 dark:text-blue-300">
+                                          Runs via {{ importedFramework }} CLI
                                         </p>
-                                        <p class="text-[10px] text-amber-700 dark:text-amber-400 mt-0.5">
-                                          This test validates network interception behavior and is imported as structured network steps.
+                                        <p class="text-[10px] text-blue-700 dark:text-blue-400 mt-0.5">
+                                          This test uses {{ importedFramework }} APIs not natively replayed step-by-step. It runs via <span class="font-mono">{{ frameworkRuntimeCmd }}</span> and is fully runnable.
                                         </p>
-                                        <div class="flex flex-wrap gap-1 mt-1">
+                                        <div v-if="test.unsupported_patterns?.length" class="flex flex-wrap gap-1 mt-1">
                                           <span
                                             v-for="pat in test.unsupported_patterns"
                                             :key="pat"
-                                            class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-800/40 text-amber-700 dark:text-amber-300 font-mono"
+                                            class="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-800/40 text-blue-700 dark:text-blue-300 font-mono"
                                           >{{ pat }}</span>
                                         </div>
                                         <!-- Route Details -->
                                         <div v-if="test.route_details?.length" class="mt-1.5 space-y-1">
                                           <div v-for="(rd, ri) in test.route_details" :key="ri"
-                                            class="text-[10px] bg-white/60 dark:bg-slate-800/40 border border-amber-100 dark:border-amber-800/30 rounded px-2 py-1"
+                                            class="text-[10px] bg-white/60 dark:bg-slate-800/40 border border-blue-100 dark:border-blue-800/30 rounded px-2 py-1"
                                           >
                                             <div class="flex items-center gap-1.5 flex-wrap">
-                                              <span class="font-semibold text-amber-800 dark:text-amber-200">
+                                              <span class="font-semibold text-blue-800 dark:text-blue-200">
                                                 {{ rd.alias || 'Route' }}
                                               </span>
                                               <span v-if="rd.http_method" class="px-1 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-mono text-[9px]">{{ rd.http_method }}</span>
@@ -906,23 +982,24 @@
                               <div class="w-24 h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                                 <div class="h-full rounded-full transition-all"
                                   :class="{
-                                    'bg-emerald-500': githubImportResult.run_readiness.percent_ready >= 80,
-                                    'bg-amber-500': githubImportResult.run_readiness.percent_ready >= 50 && githubImportResult.run_readiness.percent_ready < 80,
-                                    'bg-red-500': githubImportResult.run_readiness.percent_ready < 50,
+                                    'bg-emerald-500': githubImportResult.run_readiness.percent_runnable >= 80,
+                                    'bg-amber-500': githubImportResult.run_readiness.percent_runnable >= 50 && githubImportResult.run_readiness.percent_runnable < 80,
+                                    'bg-red-500': githubImportResult.run_readiness.percent_runnable < 50,
                                   }"
-                                  :style="{ width: githubImportResult.run_readiness.percent_ready + '%' }"
+                                  :style="{ width: (githubImportResult.run_readiness.percent_runnable ?? githubImportResult.run_readiness.percent_ready) + '%' }"
                                 ></div>
                               </div>
                               <span class="text-[11px] font-medium"
                                 :class="{
-                                  'text-emerald-600 dark:text-emerald-400': githubImportResult.run_readiness.percent_ready >= 80,
-                                  'text-amber-600 dark:text-amber-400': githubImportResult.run_readiness.percent_ready >= 50 && githubImportResult.run_readiness.percent_ready < 80,
-                                  'text-red-600 dark:text-red-400': githubImportResult.run_readiness.percent_ready < 50,
+                                  'text-emerald-600 dark:text-emerald-400': githubImportResult.run_readiness.percent_runnable >= 80,
+                                  'text-amber-600 dark:text-amber-400': githubImportResult.run_readiness.percent_runnable >= 50 && githubImportResult.run_readiness.percent_runnable < 80,
+                                  'text-red-600 dark:text-red-400': githubImportResult.run_readiness.percent_runnable < 50,
                                 }"
-                              >{{ githubImportResult.run_readiness.percent_ready }}% ready</span>
+                              >{{ githubImportResult.run_readiness.percent_runnable ?? githubImportResult.run_readiness.percent_ready }}% runnable</span>
                             </div>
                             <span class="text-[10px] text-slate-500 dark:text-slate-400">
-                              {{ githubImportResult.run_readiness.tests_ready }} ready
+                              {{ githubImportResult.run_readiness.tests_ready }} native
+                              <template v-if="githubImportResult.run_readiness.tests_framework_runtime"> &middot; {{ githubImportResult.run_readiness.tests_framework_runtime }} via CLI</template>
                               <template v-if="githubImportResult.run_readiness.tests_need_config"> &middot; {{ githubImportResult.run_readiness.tests_need_config }} need config</template>
                               <template v-if="githubImportResult.run_readiness.tests_partial"> &middot; {{ githubImportResult.run_readiness.tests_partial }} partial</template>
                             </span>
@@ -1188,52 +1265,139 @@
                         </div>
                       </div>
 
-                      <!-- Replayability Status (Issue 4) -->
+                      <!-- Import Health Report -->
                       <div v-if="replayability" class="rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden">
-                        <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-700">
+                        <!-- Header -->
+                        <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
                           <div class="flex items-center gap-2">
-                            <PlayIcon class="h-3.5 w-3.5 text-emerald-500" />
-                            <p class="text-[11px] font-medium text-slate-600 dark:text-slate-400 uppercase tracking-wider">Replayability</p>
+                            <ShieldCheckIcon class="h-4 w-4 text-purple-500" />
+                            <p class="text-sm font-medium text-slate-900 dark:text-white">Import Health Report</p>
+                            <span class="text-[11px] text-slate-400 dark:text-slate-500">{{ replayability.total }} tests</span>
+                          </div>
+                          <!-- Overall readiness pill -->
+                          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
+                            :class="replayabilityReadinessPillClass">
+                            {{ replayabilityReadinessLabel }}
+                          </span>
+                        </div>
+
+                        <!-- Segmented progress bar -->
+                        <div class="px-4 pt-3 pb-1">
+                          <div class="w-full h-2 rounded-full overflow-hidden flex gap-px bg-slate-100 dark:bg-slate-700">
+                            <div v-if="replayability.fully_replayable"
+                              class="bg-emerald-500 h-full transition-all rounded-l-full"
+                              :class="{ 'rounded-r-full': !replayability.skipped_advanced && !replayability.needs_config && !replayability.unsupported }"
+                              :style="{ width: pct(replayability.fully_replayable) }"
+                              :title="`${replayability.fully_replayable} fully replayable`"
+                            ></div>
+                            <div v-if="replayability.skipped_advanced"
+                              class="bg-blue-400 h-full transition-all"
+                              :class="{ 'rounded-l-full': !replayability.fully_replayable, 'rounded-r-full': !replayability.needs_config && !replayability.unsupported }"
+                              :style="{ width: pct(replayability.skipped_advanced) }"
+                              :title="`${replayability.skipped_advanced} skipped advanced checks`"
+                            ></div>
+                            <div v-if="replayability.needs_config"
+                              class="bg-amber-400 h-full transition-all"
+                              :class="{ 'rounded-l-full': !replayability.fully_replayable && !replayability.skipped_advanced, 'rounded-r-full': !replayability.unsupported }"
+                              :style="{ width: pct(replayability.needs_config) }"
+                              :title="`${replayability.needs_config} need configuration`"
+                            ></div>
+                            <div v-if="replayability.unsupported"
+                              class="bg-slate-400 dark:bg-slate-500 h-full transition-all rounded-r-full"
+                              :class="{ 'rounded-l-full': !replayability.fully_replayable && !replayability.skipped_advanced && !replayability.needs_config }"
+                              :style="{ width: pct(replayability.unsupported) }"
+                              :title="`${replayability.unsupported} unsupported`"
+                            ></div>
                           </div>
                         </div>
-                        <div class="px-4 py-3 space-y-2">
-                          <div class="flex items-center gap-3 text-xs">
-                            <span v-if="replayability.fully_replayable" class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                              <CheckCircleIcon class="h-3.5 w-3.5" />
-                              <span class="font-medium">{{ replayability.fully_replayable }}</span> Fully replayable
-                            </span>
-                            <span v-if="replayability.needs_config" class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                              <ExclamationTriangleIcon class="h-3.5 w-3.5" />
-                              <span class="font-medium">{{ replayability.needs_config }}</span> Need configuration
-                            </span>
-                            <span v-if="replayability.partial_import" class="inline-flex items-center gap-1 text-red-500 dark:text-red-400">
-                              <ExclamationTriangleIcon class="h-3.5 w-3.5" />
-                              <span class="font-medium">{{ replayability.partial_import }}</span> Partial import
-                            </span>
+
+                        <!-- 4-category legend row -->
+                        <div class="px-4 py-2.5 flex flex-wrap gap-x-4 gap-y-1.5">
+                          <!-- Fully replayable -->
+                          <div class="flex items-center gap-1.5 text-xs">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0"></span>
+                            <span class="font-semibold text-slate-900 dark:text-white">{{ replayability.fully_replayable }}</span>
+                            <span class="text-slate-500 dark:text-slate-400">Fully replayable</span>
                           </div>
-                          <!-- Progress bar -->
-                          <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden flex">
-                            <div v-if="replayability.fully_replayable" class="bg-emerald-500 h-full" :style="{ width: (replayability.fully_replayable / replayability.total * 100) + '%' }"></div>
-                            <div v-if="replayability.needs_config" class="bg-amber-400 h-full" :style="{ width: (replayability.needs_config / replayability.total * 100) + '%' }"></div>
-                            <div v-if="replayability.partial_import" class="bg-red-400 h-full" :style="{ width: (replayability.partial_import / replayability.total * 100) + '%' }"></div>
+                          <!-- Skipped advanced checks -->
+                          <div class="flex items-center gap-1.5 text-xs">
+                            <span class="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0"></span>
+                            <span class="font-semibold text-slate-900 dark:text-white">{{ replayability.skipped_advanced ?? 0 }}</span>
+                            <span class="text-slate-500 dark:text-slate-400">Skipped advanced checks</span>
                           </div>
-                          <!-- Per-test replayability detail for needs_config and partial -->
-                          <div v-if="replayability.details?.length" class="space-y-1 mt-1">
-                            <template v-for="(d, idx) in replayability.details.filter(d => d.status !== 'replayable').slice(0, 6)" :key="idx">
-                              <div class="flex items-center gap-2 text-[11px]">
-                                <span class="inline-flex items-center px-1 py-0 rounded text-[9px] font-medium"
-                                  :class="{
-                                    'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300': d.status === 'needs_config',
-                                    'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300': d.status === 'partial',
-                                  }"
-                                >{{ d.status === 'needs_config' ? 'config' : 'partial' }}</span>
-                                <span class="text-slate-700 dark:text-slate-300 truncate max-w-[200px]">{{ d.test_name }}</span>
-                                <span v-if="d.reason" class="text-slate-400 dark:text-slate-500 truncate max-w-[220px]">&mdash; {{ d.reason }}</span>
-                              </div>
-                            </template>
-                            <p v-if="replayability.details.filter(d => d.status !== 'replayable').length > 6" class="text-[10px] text-slate-400">
-                              +{{ replayability.details.filter(d => d.status !== 'replayable').length - 6 }} more
-                            </p>
+                          <!-- Needs config -->
+                          <div class="flex items-center gap-1.5 text-xs">
+                            <span class="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0"></span>
+                            <span class="font-semibold text-slate-900 dark:text-white">{{ replayability.needs_config }}</span>
+                            <span class="text-slate-500 dark:text-slate-400">Needs manual configuration</span>
+                          </div>
+                          <!-- Unsupported -->
+                          <div class="flex items-center gap-1.5 text-xs">
+                            <span class="w-2 h-2 rounded-full bg-slate-400 dark:bg-slate-500 flex-shrink-0"></span>
+                            <span class="font-semibold text-slate-900 dark:text-white">{{ replayability.unsupported ?? 0 }}</span>
+                            <span class="text-slate-500 dark:text-slate-400">Unsupported</span>
+                          </div>
+                        </div>
+
+                        <!-- Legend explanations (collapsed, only show when non-zero) -->
+                        <div class="border-t border-slate-100 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700 text-[11px]">
+                          <div v-if="replayability.fully_replayable" class="px-4 py-2 flex items-start gap-2.5">
+                            <CheckCircleIcon class="h-3.5 w-3.5 text-emerald-500 flex-shrink-0 mt-0.5" />
+                            <div>
+                              <span class="font-medium text-slate-700 dark:text-slate-300">Fully replayable</span>
+                              <span class="text-slate-400 dark:text-slate-500"> — All steps are captured and can run without changes.</span>
+                            </div>
+                          </div>
+                          <div v-if="replayability.skipped_advanced" class="px-4 py-2 flex items-start gap-2.5">
+                            <BoltIcon class="h-3.5 w-3.5 text-blue-400 flex-shrink-0 mt-0.5" />
+                            <div>
+                              <span class="font-medium text-slate-700 dark:text-slate-300">Replayable with skipped advanced checks</span>
+                              <span class="text-slate-400 dark:text-slate-500"> — All browser interactions run normally. Network interception steps (mocks / route handlers) are skipped since they require a proxy layer.</span>
+                            </div>
+                          </div>
+                          <div v-if="replayability.needs_config" class="px-4 py-2 flex items-start gap-2.5">
+                            <CogIcon class="h-3.5 w-3.5 text-amber-400 flex-shrink-0 mt-0.5" />
+                            <div>
+                              <span class="font-medium text-slate-700 dark:text-slate-300">Needs manual configuration</span>
+                              <span class="text-slate-400 dark:text-slate-500"> — Missing secrets, env vars, or helper implementations. Configure the variables above and re-run to activate these tests.</span>
+                            </div>
+                          </div>
+                          <div v-if="replayability.unsupported" class="px-4 py-2 flex items-start gap-2.5">
+                            <NoSymbolIcon class="h-3.5 w-3.5 text-slate-400 flex-shrink-0 mt-0.5" />
+                            <div>
+                              <span class="font-medium text-slate-700 dark:text-slate-300">Unsupported</span>
+                              <span class="text-slate-400 dark:text-slate-500"> — Tests rely entirely on network mocking or have no importable steps. These cannot be converted to browser-based replays.</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- Per-test detail rows (non-replayable only) -->
+                        <div v-if="nonReplayableDetails.length" class="border-t border-slate-100 dark:border-slate-700">
+                          <div class="px-4 py-2 flex items-center justify-between">
+                            <p class="text-[10px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Affected tests</p>
+                            <button v-if="nonReplayableDetails.length > 5" @click="showAllHealthDetails = !showAllHealthDetails"
+                              class="text-[10px] text-purple-600 dark:text-purple-400 hover:underline">
+                              {{ showAllHealthDetails ? 'Show less' : `Show all ${nonReplayableDetails.length}` }}
+                            </button>
+                          </div>
+                          <div class="divide-y divide-slate-50 dark:divide-slate-700/50">
+                            <div v-for="(d, idx) in (showAllHealthDetails ? nonReplayableDetails : nonReplayableDetails.slice(0, 5))"
+                              :key="idx" class="px-4 py-2 flex items-center gap-2">
+                              <!-- Status dot + badge -->
+                              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wide flex-shrink-0"
+                                :class="{
+                                  'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300': d.status === 'skipped_advanced',
+                                  'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300': d.status === 'needs_config',
+                                  'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400': d.status === 'unsupported',
+                                }"
+                              >
+                                <component :is="healthStatusIcon(d.status)" class="h-2.5 w-2.5" />
+                                {{ healthStatusLabel(d.status) }}
+                              </span>
+                              <span class="text-[11px] text-slate-700 dark:text-slate-300 truncate flex-1 min-w-0">{{ d.test_name }}</span>
+                              <span v-if="d.reason" class="text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-[180px] flex-shrink-0"
+                                :title="d.reason">&mdash; {{ d.reason }}</span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -1799,6 +1963,8 @@ import {
   PlayIcon,
   ClockIcon,
   ArrowTopRightOnSquareIcon,
+  NoSymbolIcon,
+  InformationCircleIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, SearchInput, EmptyState, LoadingSpinner } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
@@ -1871,11 +2037,19 @@ const allVarsConfigured = computed(() => unresolvedVarCount.value === 0 && detec
 
 // Computed: count of tests with unresolved helpers (partial imports)
 const partialImportCount = computed(() => {
+  if (githubImportResult.value?.tests_require_review != null) {
+    return githubImportResult.value.tests_require_review
+  }
   const suites = githubImportResult.value?.suite_details || []
   let count = 0
   for (const suite of suites) {
     for (const test of (suite.tests || [])) {
-      if (test.unresolved_helpers?.length > 0) count++
+      if (
+        test.import_state === 'partially_imported' ||
+        test.import_state === 'needs_configuration' ||
+        test.import_state === 'source_linked_only' ||
+        test.unresolved_helpers?.length > 0
+      ) count++
     }
   }
   return count
@@ -1957,6 +2131,90 @@ const authGuidanceList = computed(() => {
 // Computed: replayability status (Issue 4)
 const replayability = computed(() => {
   return githubImportResult.value?.replayability || null
+})
+
+// Details for tests that are not fully replayable, sorted by severity
+const nonReplayableDetails = computed(() => {
+  const details = replayability.value?.details || []
+  const order = { needs_config: 0, skipped_advanced: 1, unsupported: 2 }
+  return details
+    .filter(d => d.status !== 'replayable')
+    .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9))
+})
+
+const showAllHealthDetails = ref(false)
+
+// Percentage helper for the segmented progress bar
+const pct = (count) => {
+  const total = replayability.value?.total || 1
+  return (count / total * 100).toFixed(1) + '%'
+}
+
+// Overall readiness pill label + colour
+const replayabilityReadinessLabel = computed(() => {
+  const r = replayability.value
+  if (!r || r.total === 0) return 'No tests'
+  const runnable = (r.fully_replayable || 0) + (r.skipped_advanced || 0)
+  const pct = Math.round(runnable / r.total * 100)
+  if (pct === 100) return '100% ready'
+  if (pct >= 80) return `${pct}% ready`
+  if (pct >= 50) return `${pct}% ready`
+  return `${pct}% ready`
+})
+
+const replayabilityReadinessPillClass = computed(() => {
+  const r = replayability.value
+  if (!r || r.total === 0) return 'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400'
+  const runnable = (r.fully_replayable || 0) + (r.skipped_advanced || 0)
+  const pct = runnable / r.total * 100
+  if (pct >= 80) return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+  if (pct >= 50) return 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+  return 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+})
+
+// Per-row icon + label for health detail rows
+const healthStatusIcon = (status) => {
+  if (status === 'skipped_advanced') return BoltIcon
+  if (status === 'needs_config') return CogIcon
+  return NoSymbolIcon
+}
+const healthStatusLabel = (status) => {
+  if (status === 'skipped_advanced') return 'Skipped'
+  if (status === 'needs_config') return 'Config'
+  return 'Unsupported'
+}
+
+const importOverallStatus = computed(() => {
+  return githubImportResult.value?.overall_status || 'Import Completed with Warnings'
+})
+
+const partialDetails = computed(() => {
+  return githubImportResult.value?.partial_import_details || {}
+})
+
+const hasPartialDetails = computed(() => {
+  const pd = partialDetails.value
+  return Boolean(
+    pd.unresolved_helpers?.length ||
+    pd.missing_fixtures?.length ||
+    pd.missing_env_vars?.length ||
+    pd.retry_wrappers?.length ||
+    pd.unsupported_patterns?.length ||
+    pd.framework_runtime_patterns?.length ||
+    pd.auth_setup_dependencies?.length ||
+    pd.unresolved_assertions?.length
+  )
+})
+
+const frameworkRuntimeCount = computed(() => {
+  return githubImportResult.value?.run_readiness?.tests_framework_runtime ?? 0
+})
+
+const importedFramework = computed(() => githubImportResult.value?.framework || 'playwright')
+
+const frameworkRuntimeCmd = computed(() => {
+  if (githubImportResult.value?.fallback_runtime_cmd) return githubImportResult.value.fallback_runtime_cmd
+  return importedFramework.value === 'selenium' ? 'mvn test' : 'npx playwright test'
 })
 
 // Alias mapping state (Issue 1)
@@ -2158,7 +2416,12 @@ const importFromGitHub = async () => {
     await fetchProjects()
   } catch (error) {
     console.error('GitHub import failed:', error)
-    githubImportError.value = error.message || 'Failed to import from GitHub'
+    const message = error?.message || ''
+    if (message.toLowerCase().includes('timed out')) {
+      githubImportError.value = 'Request timed out'
+    } else {
+      githubImportError.value = message || 'Failed to import from GitHub'
+    }
   } finally {
     githubImporting.value = false
     githubImportStatus.value = ''
@@ -2259,8 +2522,18 @@ const formatImportState = (state) => {
     needs_configuration: 'Needs Config',
     partially_imported: 'Partial',
     source_linked_only: 'Source Only',
+    repo_runtime: 'CLI Runnable',
   }
   return labels[state] || state || 'Unknown'
+}
+
+const formatSuiteHealth = (health) => {
+  const labels = {
+    fully_imported: 'Fully Imported',
+    partial: 'Partial',
+    needs_review: 'Needs Review',
+  }
+  return labels[health] || health || 'Unknown'
 }
 
 const formatRouteBehavior = (behavior) => {

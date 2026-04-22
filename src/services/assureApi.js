@@ -6,6 +6,7 @@ class AssureAPI {
     this.config = window.__ASSURE_CONFIG__ || window.__PLATE_CONFIG__ || {}
     this.baseURL = this.config.ASSURE_API_URL || 'http://localhost:8085/api/v1'
     this.requestTimeoutMs = Number(this.config.REQUEST_TIMEOUT_MS || 12000)
+    this.importRequestTimeoutMs = Number(this.config.IMPORT_REQUEST_TIMEOUT_MS || 60000)
   }
 
   // Get auth token from various sources
@@ -46,14 +47,18 @@ class AssureAPI {
       ...options.headers,
     }
 
+    // Allow per-request timeout override for long-running operations.
+    const timeoutMs = Number(options.timeoutMs || this.requestTimeoutMs)
+
     if (token) {
       headers['Authorization'] = `Bearer ${token}`
     }
 
     // Support AbortSignal for request cancellation with a default timeout
     const fetchOptions = { ...options, headers }
+    delete fetchOptions.timeoutMs
     const timeoutController = new AbortController()
-    const timeoutId = setTimeout(() => timeoutController.abort(), this.requestTimeoutMs)
+    const timeoutId = setTimeout(() => timeoutController.abort(), timeoutMs)
 
     if (options.signal) {
       // If caller already passed a signal, preserve it and still enforce timeout
@@ -81,7 +86,7 @@ class AssureAPI {
       return JSON.parse(text)
     } catch (error) {
       if (error?.name === 'AbortError') {
-        const timeoutErr = new Error(`Request timed out after ${this.requestTimeoutMs}ms`)
+        const timeoutErr = new Error(`Request timed out after ${timeoutMs}ms`)
         console.error(`API Timeout [${endpoint}]:`, timeoutErr)
         throw timeoutErr
       }
@@ -155,10 +160,11 @@ class AssureAPI {
     })
   }
 
-  async runTestSuite(id, browserType = 'local') {
+  async runTestSuite(id, browserType = 'local', interStepDelayMs = 1000) {
     return this.request(`/test-suites/${id}/run`, {
       method: 'POST',
-      body: JSON.stringify({ browser_type: browserType }),
+      body: JSON.stringify({ browser_type: browserType, inter_step_delay_ms: interStepDelayMs }),
+      timeoutMs: 30000, // 30s — backend now returns immediately with test_run_id
     })
   }
 
@@ -196,10 +202,11 @@ class AssureAPI {
     })
   }
 
-  async executeTestCase(id, browserType = 'local') {
+  async executeTestCase(id, browserType = 'local', interStepDelayMs = 1000) {
     return this.request(`/test-cases/${id}/execute`, {
       method: 'POST',
-      body: JSON.stringify({ browser_type: browserType }),
+      body: JSON.stringify({ browser_type: browserType, inter_step_delay_ms: interStepDelayMs }),
+      timeoutMs: 300000, // 5 minutes — individual tests with many browser steps can be long
     })
   }
 
@@ -234,6 +241,7 @@ class AssureAPI {
   async importFromGitHub(repoUrl, projectName = '', baseUrl = '') {
     return this.request('/import/github', {
       method: 'POST',
+      timeoutMs: this.importRequestTimeoutMs,
       body: JSON.stringify({ repo_url: repoUrl, project_name: projectName, base_url: baseUrl }),
     })
   }
@@ -311,6 +319,37 @@ class AssureAPI {
     return this.request(`/test-runs/${id}/stop`, {
       method: 'POST',
       body: JSON.stringify({}),
+    })
+  }
+
+  // ===== Workspace CLI Test Runner =====
+
+  // Start a workspace CLI run — returns { run_id, build_tool, target_class }
+  async startWorkspaceRun(projectId, { filePath, testClass, testMethod } = {}) {
+    return this.request(`/api/v1/projects/${projectId}/workspace/run-test`, {
+      method: 'POST',
+      body: JSON.stringify({ file_path: filePath, test_class: testClass, test_method: testMethod }),
+      timeoutMs: 15000,
+    })
+  }
+
+  // Subscribe to run output via SSE — returns EventSource (caller must call .close())
+  // Auth: EventSource cannot send headers, so the JWT is passed as ?token=<jwt>
+  subscribeToWorkspaceRun(projectId, runId, { onLine, onDone, onError } = {}) {
+    const token = this.getAuthToken()
+    const base = `${this.baseURL}/api/v1/projects/${projectId}/workspace/run-test/${runId}/stream`
+    const url = token ? `${base}?token=${encodeURIComponent(token)}` : base
+    const es = new EventSource(url)
+    es.onmessage = (e) => onLine?.(JSON.parse(e.data))
+    es.addEventListener('done', (e) => { onDone?.(JSON.parse(e.data)); es.close() })
+    es.onerror = (e) => { onError?.(e); es.close() }
+    return es
+  }
+
+  // Cancel an in-progress workspace run
+  async cancelWorkspaceRun(projectId, runId) {
+    return this.request(`/api/v1/projects/${projectId}/workspace/run-test/${runId}`, {
+      method: 'DELETE',
     })
   }
 
@@ -492,6 +531,29 @@ class AssureAPI {
     })
     if (!resp.ok) throw new Error(`Stop recording on session failed: ${resp.status}`)
     return resp.json()
+  }
+
+  // ===== Workspace APIs (Phase 2) =====
+  // These stubs will be wired to real backend endpoints once workspace
+  // persistence is implemented. They return null/empty so callers can
+  // gate their behaviour on the response gracefully.
+
+  async getWorkspaceTree(projectId) {
+    return this.request(`/projects/${encodeURIComponent(projectId)}/workspace/tree`)
+  }
+
+  async readWorkspaceFile(projectId, path) {
+    return this.request(`/projects/${encodeURIComponent(projectId)}/workspace/file/read`, {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    })
+  }
+
+  async saveWorkspaceFile(projectId, path, content) {
+    return this.request(`/projects/${encodeURIComponent(projectId)}/workspace/file/write`, {
+      method: 'POST',
+      body: JSON.stringify({ path, content }),
+    })
   }
 }
 
