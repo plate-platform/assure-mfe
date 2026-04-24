@@ -325,10 +325,15 @@ class AssureAPI {
   // ===== Workspace CLI Test Runner =====
 
   // Start a workspace CLI run — returns { run_id, build_tool, target_class }
-  async startWorkspaceRun(projectId, { filePath, testClass, testMethod } = {}) {
-    return this.request(`/api/v1/projects/${projectId}/workspace/run-test`, {
+  async startWorkspaceRun(projectId, { filePath, testClass, testMethod, browserMode } = {}) {
+    return this.request(`/projects/${projectId}/workspace/run-test`, {
       method: 'POST',
-      body: JSON.stringify({ file_path: filePath, test_class: testClass, test_method: testMethod }),
+      body: JSON.stringify({
+        file_path: filePath,
+        test_class: testClass,
+        test_method: testMethod,
+        browser_mode: browserMode ?? 'headless',
+      }),
       timeoutMs: 15000,
     })
   }
@@ -337,7 +342,7 @@ class AssureAPI {
   // Auth: EventSource cannot send headers, so the JWT is passed as ?token=<jwt>
   subscribeToWorkspaceRun(projectId, runId, { onLine, onDone, onError } = {}) {
     const token = this.getAuthToken()
-    const base = `${this.baseURL}/api/v1/projects/${projectId}/workspace/run-test/${runId}/stream`
+    const base = `${this.baseURL}/projects/${projectId}/workspace/run-test/${runId}/stream`
     const url = token ? `${base}?token=${encodeURIComponent(token)}` : base
     const es = new EventSource(url)
     es.onmessage = (e) => onLine?.(JSON.parse(e.data))
@@ -348,7 +353,7 @@ class AssureAPI {
 
   // Cancel an in-progress workspace run
   async cancelWorkspaceRun(projectId, runId) {
-    return this.request(`/api/v1/projects/${projectId}/workspace/run-test/${runId}`, {
+    return this.request(`/projects/${projectId}/workspace/run-test/${runId}`, {
       method: 'DELETE',
     })
   }

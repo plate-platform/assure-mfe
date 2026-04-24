@@ -31,6 +31,15 @@
             class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-sans font-medium rounded bg-[#3c3c3c] text-[#cccccc] hover:bg-[#4c4c4c] disabled:opacity-40 transition-colors">
             <ArrowDownTrayIcon class="h-3.5 w-3.5" />Download
           </button>
+          <!-- Browser mode selector (disabled during run, not hidden) -->
+          <select v-model="browserMode"
+              :disabled="isRunning"
+              title="Headless: no visible browser; recommended default for most environments. Visible Browser: opens Chrome on the backend/runner host — only works when the backend is running locally with a display; may fail on remote servers."
+              class="px-2 py-1 text-xs rounded bg-[#3c3c3c] text-[#cccccc] border border-[#555] focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed">
+            <option value="headless">Headless</option>
+            <option value="visible">Visible Browser</option>
+          </select>
+
           <!-- Run / Stop button -->
           <button @click="isRunning ? stopRun() : startRun()"
             :disabled="workspace?.status === 'stale'"
@@ -273,6 +282,7 @@ const cursorPos        = ref({ line: 1, col: 1 })
 const closeWarning     = ref(false)
 
 // ── Workspace CLI run ─────────────────────────────────────────────────────────
+const browserMode = ref('headless') // 'headless' | 'visible'
 const isRunning   = ref(false)
 const activeRunId = ref(null)
 const outputLines = ref([])
@@ -477,6 +487,7 @@ async function startRun() {
     const target = testFileTarget.value
     const result = await assureApi.startWorkspaceRun(props.project.id, {
       filePath: target?.filePath,
+      browserMode: browserMode.value,
     })
     activeRunId.value = result.run_id
 
