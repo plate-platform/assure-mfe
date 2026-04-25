@@ -1,13 +1,35 @@
 <template>
-  <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex flex-col bg-[#1e1e1e] select-none">
+  <Teleport to="body" :disabled="inline">
+    <!-- ── Minimized taskbar strip (full-screen mode only) ───────── -->
+    <div v-if="minimized && !inline"
+      class="fixed bottom-0 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 bg-[#323233] border border-[#3c3c3c] rounded-t-lg shadow-2xl cursor-pointer select-none hover:bg-[#3c3c3c] transition-colors"
+      @click="minimized = false">
+      <div class="flex gap-1.5">
+        <span class="w-3 h-3 rounded-full bg-[#ff5f57]"></span>
+        <span @click.stop="minimized = false" class="w-3 h-3 rounded-full bg-[#ffbd2e]"></span>
+        <span class="w-3 h-3 rounded-full bg-[#27c93f]"></span>
+      </div>
+      <span class="text-[#cccccc] text-xs font-sans font-semibold">{{ project?.name }} — Code Workspace</span>
+      <span v-if="isRunning" class="inline-flex items-center gap-1.5 text-[11px] text-amber-300 font-medium">
+        <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>Running…
+      </span>
+      <span v-else-if="runStatus" class="inline-flex items-center gap-1.5 text-[11px] font-medium"
+        :class="runStatus.passed ? 'text-green-300' : runStatus.cancelled ? 'text-slate-400' : 'text-red-300'">
+        <span class="w-2 h-2 rounded-full"
+          :class="runStatus.passed ? 'bg-green-400' : runStatus.cancelled ? 'bg-slate-400' : 'bg-red-400'"></span>
+        {{ runStatus.passed ? 'Passed' : runStatus.cancelled ? 'Cancelled' : 'Failed' }}
+      </span>
+      <span class="text-[11px] text-[#858585]">Click to restore</span>
+    </div>
+
+    <div v-if="!minimized || inline" :class="inline ? 'flex flex-col bg-[#1e1e1e] select-none rounded-lg overflow-hidden border border-[#3c3c3c] h-[680px]' : 'fixed inset-0 z-50 flex flex-col bg-[#1e1e1e] select-none'">
 
       <!-- ── Top bar ──────────────────────────────────────────── -->
       <div class="flex items-center justify-between bg-[#323233] px-4 py-2 border-b border-[#3c3c3c] flex-shrink-0">
         <div class="flex items-center gap-3">
-          <div class="flex gap-1.5">
+          <div v-if="!inline" class="flex gap-1.5">
             <span class="w-3 h-3 rounded-full bg-[#ff5f57]"></span>
-            <span class="w-3 h-3 rounded-full bg-[#ffbd2e]"></span>
+            <span @click="minimized = true" title="Minimize" class="w-3 h-3 rounded-full bg-[#ffbd2e] cursor-pointer hover:brightness-110"></span>
             <span class="w-3 h-3 rounded-full bg-[#27c93f]"></span>
           </div>
           <span class="text-[#cccccc] text-xs font-sans font-semibold">{{ project?.name }} — Code Workspace</span>
@@ -244,6 +266,7 @@
   </Teleport>
 </template>
 
+
 <script setup>
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import {
@@ -256,10 +279,11 @@ import FileTreeNode from '@/components/FileTreeNode.vue'
 import { assureApi } from '@/services/assureApi'
 
 const props = defineProps({
-  project: { type: Object, default: null },
-  suites:  { type: Array,  default: () => [] },
+  project: { type: Object,   default: null },
+  suites:  { type: Array,    default: () => [] },
+  inline:  { type: Boolean,  default: false },
 })
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'run-started', 'run-ended', 'run-progress'])
 
 // ── Monaco instances (NOT reactive — avoids proxy/dispose bugs) ───────────────
 let editorInstance = null
@@ -280,13 +304,16 @@ const expandedRepoDirs = ref({})
 const workspace        = ref(null)
 const cursorPos        = ref({ line: 1, col: 1 })
 const closeWarning     = ref(false)
+const minimized        = ref(false)
 
 // ── Workspace CLI run ─────────────────────────────────────────────────────────
 const browserMode = ref('headless') // 'headless' | 'visible'
-const isRunning   = ref(false)
-const activeRunId = ref(null)
-const outputLines = ref([])
-const runStatus   = ref(null)  // null | { passed, cancelled, error, buildTool, durationMs, targetClass }
+const isRunning        = ref(false)
+const activeRunId      = ref(null)
+const outputLines      = ref([])
+const runStatus        = ref(null)  // null | { passed, cancelled, error, buildTool, durationMs, targetClass }
+const livePassed       = ref(0)
+const liveFailed       = ref(0)
 const showOutput  = ref(false)
 const outputEl    = ref(null)
 let   activeEventSource = null
@@ -316,8 +343,59 @@ const testFileTarget = computed(() => {
 })
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
-onMounted(() => {
+// ── Run state persistence (survives tab navigation) ───────────────────────────
+function runKey(projectId) { return `assure_run_${projectId}` }
+function saveRun(projectId, runId) { localStorage.setItem(runKey(projectId), runId) }
+function clearRun(projectId) { localStorage.removeItem(runKey(projectId)) }
+function savedRun(projectId) { return localStorage.getItem(runKey(projectId)) }
+
+async function reconnectRun(runId) {
+  try {
+    const status = await assureApi.getWorkspaceRun(props.project.id, runId)
+    outputLines.value = status.tail || []
+    showOutput.value = true
+    if (status.status === 'running') {
+      isRunning.value = true
+      activeRunId.value = runId
+      activeEventSource = assureApi.subscribeToWorkspaceRun(props.project.id, runId, {
+        onLine: (line) => {
+          outputLines.value.push(line)
+          nextTick(() => { if (outputEl.value) outputEl.value.scrollTop = outputEl.value.scrollHeight })
+        },
+        onDone: (payload) => {
+          runStatus.value = payload
+          isRunning.value = false
+          activeRunId.value = null
+          activeEventSource = null
+          clearRun(props.project.id)
+        },
+        onError: () => {
+          runStatus.value = { passed: false, error: 'Connection to run stream lost' }
+          isRunning.value = false
+          activeRunId.value = null
+          activeEventSource = null
+          clearRun(props.project.id)
+        },
+      })
+    } else {
+      runStatus.value = {
+        passed: status.status === 'passed',
+        cancelled: status.status === 'cancelled',
+        error: status.error || null,
+        durationMs: status.duration_ms,
+      }
+      isRunning.value = false
+      clearRun(props.project.id)
+    }
+  } catch {
+    clearRun(props.project.id)
+  }
+}
+
+onMounted(async () => {
   loadRepoTree()
+  const runId = savedRun(props.project?.id)
+  if (runId) await reconnectRun(runId)
 })
 
 async function loadRepoTree() {
@@ -483,6 +561,8 @@ async function startRun() {
   showOutput.value = true
   outputLines.value = []
   runStatus.value = null
+  livePassed.value = 0
+  liveFailed.value = 0
   try {
     const target = testFileTarget.value
     const result = await assureApi.startWorkspaceRun(props.project.id, {
@@ -490,10 +570,21 @@ async function startRun() {
       browserMode: browserMode.value,
     })
     activeRunId.value = result.run_id
+    saveRun(props.project.id, result.run_id)
+    emit('run-started', result.run_id)
 
     activeEventSource = assureApi.subscribeToWorkspaceRun(props.project.id, result.run_id, {
       onLine: (line) => {
         outputLines.value.push(line)
+        // Parse Playwright ✓/✗ lines for live pass/fail counts
+        const t = line.trimStart()
+        if (t.startsWith('✓') || t.startsWith('✔')) {
+          livePassed.value++
+          emit('run-progress', { passed: livePassed.value, failed: liveFailed.value })
+        } else if (t.startsWith('✗') || t.startsWith('✘') || t.startsWith('×')) {
+          liveFailed.value++
+          emit('run-progress', { passed: livePassed.value, failed: liveFailed.value })
+        }
         nextTick(() => {
           if (outputEl.value) outputEl.value.scrollTop = outputEl.value.scrollHeight
         })
@@ -503,18 +594,24 @@ async function startRun() {
         isRunning.value = false
         activeRunId.value = null
         activeEventSource = null
+        clearRun(props.project.id)
+        emit('run-ended', payload)
       },
       onError: () => {
         runStatus.value = { passed: false, error: 'Connection to run stream lost' }
         isRunning.value = false
         activeRunId.value = null
         activeEventSource = null
+        clearRun(props.project.id)
+        emit('run-ended', { passed: false, error: 'Connection lost' })
       },
     })
   } catch (e) {
     runStatus.value = { passed: false, error: e.message }
     isRunning.value = false
     activeRunId.value = null
+    clearRun(props.project.id)
+    emit('run-ended', { passed: false, error: e.message })
   }
 }
 
@@ -526,6 +623,7 @@ async function stopRun() {
   isRunning.value = false
   activeRunId.value = null
   runStatus.value = { passed: false, cancelled: true, durationMs: 0 }
+  clearRun(props.project.id)
   try {
     await assureApi.cancelWorkspaceRun(props.project.id, runId)
   } catch { /* best-effort */ }

@@ -99,14 +99,15 @@
               </Button>
 
               <Button
-                variant="secondary"
-                class="!bg-white/20 !text-white hover:!bg-white/30 border-0"
-                @click="openRepoView"
+                :variant="showRepoView ? 'primary' : 'secondary'"
+                :class="showRepoView ? '!bg-white !text-purple-700 hover:!bg-purple-50 border-0' : '!bg-white/20 !text-white hover:!bg-white/30 border-0'"
+                @click="showRepoView = !showRepoView"
               >
                 <template #icon>
-                  <CodeBracketSquareIcon class="h-4 w-4" />
+                  <CodeBracketSquareIcon v-if="!showRepoView" class="h-4 w-4" />
+                  <FolderIcon v-else class="h-4 w-4" />
                 </template>
-                Repo View
+                {{ showRepoView ? 'Native View' : 'Repo View' }}
               </Button>
 
               <Button
@@ -233,8 +234,20 @@
         </div>
       </Card>
 
+      <!-- Code Workspace (inline, replaces Test Suites when repo view is active) -->
+      <CodeWorkspace
+        v-if="showRepoView"
+        :project="project"
+        :suites="suites"
+        :inline="true"
+        @close="showRepoView = false"
+        @run-started="onWorkspaceRunStarted"
+        @run-ended="onWorkspaceRunEnded"
+        @run-progress="onWorkspaceRunProgress"
+      />
+
       <!-- Test Suites Section -->
-      <Card :padding="false">
+      <Card v-else :padding="false">
         <template #header>
           <div class="flex items-center justify-between">
             <div>
@@ -607,6 +620,7 @@
                         <td class="px-4 py-2.5">
                           <span :class="[
                             'inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
+                            step.type === 'test' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300' :
                             step.action === 'click' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' :
                             step.action === 'type' || step.action === 'fill' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' :
                             step.action === 'navigate' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300' :
@@ -618,7 +632,7 @@
                             (step.type === 'unresolved_helper' || step.type === 'helper_call') ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
                             step.type === 'network_route' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' :
                             'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
-                          ]">{{ step.action || step.type || '—' }}</span>
+                          ]">{{ step.type === 'test' ? 'spec' : (step.action || step.type || '—') }}</span>
                           <span v-if="step.metadata?.ai_expanded" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" :title="'AI-expanded from ' + step.metadata.ai_source + ' (confidence: ' + step.metadata.ai_confidence + '%)'">AI</span>
                           <span v-if="step.metadata?.non_executable" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" title="This step cannot be executed as a UI action">&#9888; Non-executable</span>
                         </td>
@@ -808,8 +822,8 @@
                   <div class="flex items-center gap-2">
                     <p class="text-sm font-medium text-slate-900 dark:text-white">Test Run</p>
                     <span class="text-xs text-slate-400 font-mono">#{{ run.id?.slice(-8) }}</span>
-                    <Badge :variant="run.execution_mode === 'autonomous' ? 'purple' : 'primary'">
-                      {{ run.execution_mode === 'autonomous' ? '🤖 AI' : '👤 Manual' }}
+                    <Badge :variant="run.execution_mode === 'autonomous' ? 'purple' : run.execution_mode === 'repo_mode' ? 'secondary' : 'primary'">
+                      {{ run.execution_mode === 'autonomous' ? '🤖 AI' : run.execution_mode === 'repo_mode' ? '⌨️ Repo' : '👤 Manual' }}
                     </Badge>
                   </div>
                   <div v-if="run.test_suite_name || run.test_case_name" class="flex items-center gap-1.5 mt-0.5">
@@ -892,13 +906,14 @@
                         <td class="px-4 py-2">
                           <span :class="[
                             'inline-flex items-center px-2 py-0.5 rounded text-xs font-bold uppercase tracking-wide',
+                            step.type === 'test' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300' :
                             step.action?.startsWith('api_') ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300' :
                             step.action?.startsWith('extract') ? 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300' :
                             step.action?.startsWith('assert') ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300' :
                             (step.type === 'unresolved_helper' || step.type === 'helper_call') ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' :
                             step.type === 'network_route' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' :
                             'font-mono text-purple-600 dark:text-purple-400'
-                          ]">{{ step.action || step.type }}</span>
+                          ]">{{ step.type === 'test' ? 'spec' : (step.action || step.type) }}</span>
                           <span v-if="step.metadata?.ai_expanded" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" :title="'AI-expanded from ' + step.metadata.ai_source + ' (confidence: ' + step.metadata.ai_confidence + '%)'">AI</span>
                           <span v-if="step.metadata?.non_executable" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" title="This step cannot be executed as a UI action">&#9888; Non-executable</span>
                         </td>
@@ -1247,16 +1262,6 @@
       </Dialog>
     </TransitionRoot>
 
-    <!-- View Code Modal -->
-    <!-- ======================================================= -->
-    <!-- Code Workspace — Monaco-based full-screen editor        -->
-    <!-- ======================================================= -->
-    <CodeWorkspace
-      v-if="showRepoView"
-      :project="project"
-      :suites="suites"
-      @close="showRepoView = false"
-    />
 
     <TransitionRoot as="template" :show="showCodeModal">
       <Dialog as="div" class="relative z-50" @close="showCodeModal = false">
@@ -1506,11 +1511,6 @@ const showConfirmationModal = ref(false)
 
 // ── Code Workspace ─────────────────────────────────────────────
 const showRepoView = ref(false)
-
-function openRepoView() {
-  showRepoView.value = true
-}
-// ───────────────────────────────────────────────────────────────
 const confirmationConfig = ref({
   title: '',
   message: '',
@@ -1553,7 +1553,9 @@ const executionStartTime = ref(null)
 const elapsedTime = ref('0:00')
 let pollTimer = null
 let elapsedTimer = null
+let workspacePollTimer = null
 let autonomousAbortController = null
+const workspaceLiveStats = ref({ passed: 0, failed: 0 })
 let sseEventSource = null  // SSE connection for real-time updates
 
 // Forms
@@ -1625,6 +1627,36 @@ const changePage = (newPage) => {
   fetchTestRuns()
 }
 
+// ── Workspace run event handlers ──────────────────────────────────────────────
+function onWorkspaceRunStarted() {
+  workspaceLiveStats.value = { passed: 0, failed: 0 }
+  fetchTestRuns()
+  if (!workspacePollTimer) {
+    workspacePollTimer = setInterval(fetchTestRuns, 4000)
+  }
+}
+
+function onWorkspaceRunEnded() {
+  if (workspacePollTimer) {
+    clearInterval(workspacePollTimer)
+    workspacePollTimer = null
+  }
+  workspaceLiveStats.value = { passed: 0, failed: 0 }
+  setTimeout(fetchTestRuns, 500)
+}
+
+function onWorkspaceRunProgress(stats) {
+  workspaceLiveStats.value = stats
+  // Push live counts into the currently-running repo_mode record so the list
+  // shows progress without waiting for the next poll.
+  const live = testRuns.value.find(r => r.status === 'running' && r.execution_mode === 'repo_mode')
+  if (live) {
+    if (!live.results) live.results = {}
+    live.results.passed_tests = stats.passed
+    live.results.failed_tests = stats.failed
+  }
+}
+
 const fetchTestRuns = async () => {
   try {
     const runs = await assureApi.listTestRuns(projectId.value, currentPage.value, itemsPerPage.value)
@@ -1641,6 +1673,17 @@ const fetchTestRuns = async () => {
       const timeB = new Date(b.completed_at || b.started_at || 0).getTime()
       return timeB - timeA
     })
+
+    // Reapply in-flight live counts so polls don't flash "0 passed / 0 failed"
+    // while a workspace run is still streaming ✓/✗ lines.
+    if (workspaceLiveStats.value.passed > 0 || workspaceLiveStats.value.failed > 0) {
+      const live = testRuns.value.find(r => r.status === 'running' && r.execution_mode === 'repo_mode')
+      if (live) {
+        if (!live.results) live.results = {}
+        live.results.passed_tests = workspaceLiveStats.value.passed
+        live.results.failed_tests = workspaceLiveStats.value.failed
+      }
+    }
 
     // Check for any currently running test and restore UI state
     const activeRun = testRuns.value.find(r => r.status === 'running')
@@ -1706,9 +1749,11 @@ const toggleRun = async (runId) => {
     return
   }
   expandedRun.value = runId
-  // Lazy-load full run details (results/steps) since list query excludes heavy columns
+  // Lazy-load full run details (results/steps) since list query excludes heavy columns.
+  // For repo_mode runs the list response contains lightweight results (no steps), so we
+  // must still fetch the full record whenever steps are absent.
   const run = testRuns.value.find(r => r.id === runId)
-  if (run && !run.results) {
+  if (run && (!run.results || !run.results.steps)) {
     loadingRunDetails.value = runId
     try {
       const fullRun = await assureApi.getTestRun(runId)
@@ -2432,7 +2477,11 @@ const getRunStats = (run) => {
       failed: steps.filter(s => s.status === 'failed').length,
     }
   }
-  return { passed: run.passed_tests || 0, failed: run.failed_tests || 0 }
+  // Workspace runs store counts in results.passed_tests / results.failed_tests
+  return {
+    passed: run.passed_tests || run.results?.passed_tests || 0,
+    failed: run.failed_tests || run.results?.failed_tests || 0,
+  }
 }
 
 const formatDateTime = (dateString) => {
@@ -2465,6 +2514,14 @@ onMounted(async () => {
   await Promise.all([fetchProject(), fetchSuites(), fetchTestRuns()])
   loading.value = false
 
+  // Imported projects default to the repo view.
+  // Signal: repository_url field (new imports) OR description starting with "Imported from" (legacy).
+  const isImported = project.value?.repository_url ||
+    project.value?.description?.startsWith('Imported from')
+  if (isImported) {
+    showRepoView.value = true
+  }
+
   // When the tab regains focus, immediately poll the active run instead of
   // waiting for the 3-second (or browser-throttled 60-second) interval.
   // This prevents the UI appearing "stuck" when the user switches back to the tab.
@@ -2489,6 +2546,7 @@ const onVisibilityChange = async () => {
 
 onUnmounted(() => {
   stopPolling()
+  if (workspacePollTimer) { clearInterval(workspacePollTimer); workspacePollTimer = null }
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>

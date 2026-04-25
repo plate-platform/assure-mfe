@@ -338,6 +338,11 @@ class AssureAPI {
     })
   }
 
+  // Get current status + tail output for a run (used to restore UI after navigation)
+  async getWorkspaceRun(projectId, runId) {
+    return this.request(`/projects/${projectId}/workspace/run-test/${runId}`)
+  }
+
   // Subscribe to run output via SSE — returns EventSource (caller must call .close())
   // Auth: EventSource cannot send headers, so the JWT is passed as ?token=<jwt>
   subscribeToWorkspaceRun(projectId, runId, { onLine, onDone, onError } = {}) {
