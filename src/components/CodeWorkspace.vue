@@ -229,11 +229,16 @@
             <span v-if="runStatus?.duration_ms" class="text-[#555555]">({{ (runStatus.duration_ms / 1000).toFixed(1) }}s)</span>
             <span v-if="runStatus?.error && !runStatus.cancelled" class="text-red-400 text-[10px]">{{ runStatus.error }}</span>
           </div>
-          <button @click="showOutput = false" class="text-[#555555] hover:text-[#cccccc] text-xs px-1 leading-none transition-colors">✕</button>
+          <div class="flex items-center gap-1">
+            <button @click="copyOutput" title="Copy selection or all output" class="text-[#555555] hover:text-[#cccccc] text-xs px-1.5 py-0.5 leading-none transition-colors rounded hover:bg-[#3c3c3c]">
+              {{ copyLabel }}
+            </button>
+            <button @click="showOutput = false" class="text-[#555555] hover:text-[#cccccc] text-xs px-1 leading-none transition-colors">✕</button>
+          </div>
         </div>
         <!-- Scrolling output -->
         <pre ref="outputEl"
-          class="flex-1 overflow-auto p-3 text-[11px] font-mono leading-relaxed whitespace-pre-wrap text-[#cccccc]"
+          class="flex-1 overflow-auto p-3 text-[11px] font-mono leading-relaxed whitespace-pre-wrap text-[#cccccc] select-text cursor-text"
         >{{ outputLines.length ? outputLines.join('\n') : 'Waiting for output…' }}</pre>
       </div>
 
@@ -316,6 +321,7 @@ const livePassed       = ref(0)
 const liveFailed       = ref(0)
 const showOutput  = ref(false)
 const outputEl    = ref(null)
+const copyLabel   = ref('Copy')
 let   activeEventSource = null
 
 // ── Computed ──────────────────────────────────────────────────────────────────
@@ -524,6 +530,32 @@ watch(() => tabs.value.map(t => ({ id: t.id, content: t.content, loading: t.load
 }, { deep: true })
 
 // ── Toolbar actions ───────────────────────────────────────────────────────────
+function copyOutput() {
+  const selected = window.getSelection()?.toString()
+  const text = selected || outputLines.value.join('\n')
+  if (!text) return
+  const finish = () => {
+    copyLabel.value = 'Copied!'
+    setTimeout(() => { copyLabel.value = 'Copy' }, 2000)
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(text).then(finish).catch(() => fallbackCopy(text, finish))
+  } else {
+    fallbackCopy(text, finish)
+  }
+}
+
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.style.cssText = 'position:fixed;opacity:0'
+  document.body.appendChild(ta)
+  ta.focus()
+  ta.select()
+  try { document.execCommand('copy'); done() } catch {}
+  document.body.removeChild(ta)
+}
+
 function copyActiveCode() {
   const tab = activeTab.value
   if (!tab) return
