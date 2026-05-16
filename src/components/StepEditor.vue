@@ -52,7 +52,12 @@
           <PlusIcon class="h-3.5 w-3.5" />
           Add Step
         </button>
+        <!-- Plan 03 Phase 2e — the browser recorder is an enterprise feature.
+             The inline OSS button is gated by INLINE_ENTERPRISE_UI; the slot is
+             filled by assure-enterprise-mfe (context.scope distinguishes the
+             toolbar placement from the failed-step one below). -->
         <button
+          v-if="INLINE_ENTERPRISE_UI"
           @click="recording ? stopRecording() : (replaySessionId ? startRecordingOnExistingSession() : openRecordModal())"
           class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors"
           :class="recording
@@ -69,6 +74,10 @@
             Record
           </template>
         </button>
+        <ExtensionSlot
+          name="assure.test-step.actions"
+          :context="{ scope: 'toolbar', testCase: props.testCase, replaySessionId }"
+        />
       </div>
     </div>
 
@@ -176,14 +185,20 @@
             >Cancel</button>
           </div>
           <div v-else class="flex items-center gap-2 mt-2">
+            <!-- Plan 03 Phase 2e — the element picker is an enterprise feature.
+                 Gated inline button + slot (scope: 'failed-step'). -->
             <button
-              v-if="replaySessionId"
+              v-if="INLINE_ENTERPRISE_UI && replaySessionId"
               @click="startPickElement"
               class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-purple-600 text-white hover:bg-purple-700 transition-colors"
             >
               <CursorArrowRaysIcon class="h-3.5 w-3.5" />
               Pick Element
             </button>
+            <ExtensionSlot
+              name="assure.test-step.actions"
+              :context="{ scope: 'failed-step', stepIdx: failedStepIdx, replaySessionId }"
+            />
             <button
               @click="startEditStep(failedStepIdx)"
               class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md bg-red-600 text-white hover:bg-red-700 transition-colors"
@@ -297,6 +312,10 @@
           <!-- View Mode -->
           <template v-if="editingStep !== idx">
             <p class="text-sm font-medium" :class="step.type === 'unresolved_helper' || step.type === 'helper_call' || step.type === 'unresolved_locator' ? 'text-red-600 dark:text-red-400' : step.metadata?.ai_expanded ? 'text-violet-600 dark:text-violet-400' : 'text-slate-900 dark:text-white'">{{ step.description || step.action || 'Step ' + (idx + 1) }}</p>
+            <!-- Plan 03 Phase 2e — enterprise step badges (AI-healed, confidence,
+                 etc.) are injected here. Empty in OSS. Placed before the
+                 metadata-banner v-if/v-else-if chain so it does not break it. -->
+            <ExtensionSlot name="assure.test-step.badges" :context="{ step, stepIdx: idx }" />
             <!-- Unresolved locator variable warning banner -->
             <div v-if="step.type === 'unresolved_locator'" class="mt-1 flex items-start gap-1.5 text-[11px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded px-2 py-1.5">
               <ExclamationTriangleIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
@@ -321,16 +340,16 @@
                 <p class="text-red-500 dark:text-red-400/80 mt-0.5">{{ idx === 0 ? 'The first step is an unresolved helper (' + step.action + '). This test cannot execute until this step is replaced with concrete actions or API configuration.' : (step.metadata?.import_note || 'Edit this step to replace it with concrete actions (fill, click, etc.).') }}</p>
               </div>
             </div>
-            <!-- AI-expanded step info banner -->
-            <div v-else-if="step.metadata?.ai_expanded" class="mt-1 flex items-start gap-1.5 text-[11px] text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-900/20 border border-violet-200 dark:border-violet-800 rounded px-2 py-1.5">
+            <!-- AI-expanded step info banner — enterprise feature (gated). -->
+            <div v-else-if="INLINE_ENTERPRISE_UI && step.metadata?.ai_expanded" class="mt-1 flex items-start gap-1.5 text-[11px] text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-900/20 border border-violet-200 dark:border-violet-800 rounded px-2 py-1.5">
               <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
               <div>
                 <p class="font-medium">AI-expanded from {{ step.metadata.ai_source }}</p>
                 <p class="text-violet-500 dark:text-violet-400/80 mt-0.5">Confidence: {{ step.metadata.ai_confidence }}% — Review this step to verify correctness.</p>
               </div>
             </div>
-            <!-- Agent Bridge: pending suggestion banner (requires user review) -->
-            <div v-else-if="step.metadata?.agent_suggestion_pending" class="mt-1 flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5">
+            <!-- Agent Bridge: pending suggestion banner — enterprise feature (gated). -->
+            <div v-else-if="INLINE_ENTERPRISE_UI && step.metadata?.agent_suggestion_pending" class="mt-1 flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5">
               <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
               <div class="flex-1 min-w-0">
                 <p class="font-medium">AI suggestion available — review required</p>
@@ -351,8 +370,12 @@
                 </div>
               </div>
             </div>
-            <!-- Agent Bridge: auto-healed step banner -->
-            <div v-else-if="step.metadata?.agent_healed" class="mt-1 flex items-start gap-1.5 text-[11px] text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded px-2 py-1.5">
+            <!-- Agent Bridge: auto-healed step banner — Plan 03 Phase 2e: this is
+                 an enterprise badge, gated by INLINE_ENTERPRISE_UI. When the
+                 flag is off the chain falls through (no healed step matches the
+                 remaining branches) and the assure.test-step.badges slot above
+                 carries the enterprise rendering instead. -->
+            <div v-else-if="INLINE_ENTERPRISE_UI && step.metadata?.agent_healed" class="mt-1 flex items-start gap-1.5 text-[11px] text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded px-2 py-1.5">
               <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
               <div>
                 <p class="font-medium">AI Healed<span v-if="step.metadata.auto_applied"> — auto-applied</span></p>
@@ -850,6 +873,9 @@ import {
 } from '@heroicons/vue/24/outline'
 import { assureApi } from '@/services/assureApi'
 import VariablesPanel from '@/components/VariablesPanel.vue'
+// Plan 03 Phase 2e — extension seam for enterprise overlays.
+import { ExtensionSlot } from '@plate/shell-sdk'
+import { INLINE_ENTERPRISE_UI } from '@/config/featureFlags'
 
 const props = defineProps({
   testCase: { type: Object, required: true },

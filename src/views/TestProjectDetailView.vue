@@ -73,18 +73,17 @@
                 <option :value="3000" class="text-slate-900">3s</option>
               </select>
 
-              <Button
-                v-if="isEditor"
-                variant="purple"
-                @click="analyzeApp"
-                :loading="analyzing"
-                class="!bg-purple-700 hover:!bg-purple-800"
-              >
-                <template #icon v-if="!analyzing">
-                  <BoltIcon class="h-4 w-4" />
-                </template>
-                {{ analyzing ? 'Analyzing...' : 'Analyze App' }}
-              </Button>
+              <!--
+                Enterprise-only AI actions (Analyze App, Generate Test).
+                Plan 03 Phase 2e completion: the buttons formerly rendered
+                here were leaking into OSS. The enterprise MFE registers
+                AnalyzeAppButton + GenerateTestButton components against
+                this slot. OSS-only deployments see the slot render empty.
+              -->
+              <ExtensionSlot
+                name="assure.project-header.actions"
+                :context="{ project, projectId, isEditor, canCreateTest, onRefresh: loadSuites }"
+              />
 
               <Button
                 v-if="canTriggerTestRun"
@@ -120,18 +119,6 @@
                   <PlusIcon class="h-4 w-4" />
                 </template>
                 New Suite
-              </Button>
-
-              <Button
-                v-if="canCreateTest"
-                variant="primary"
-                class="!bg-white !text-purple-600 hover:!bg-purple-50"
-                @click="showGenerateModal = true"
-              >
-                <template #icon>
-                  <SparklesIcon class="h-4 w-4" />
-                </template>
-                Generate Test
               </Button>
 
               <Button
@@ -182,8 +169,8 @@
         </div>
       </Card>
 
-      <!-- AI Suggested Test Cases Section -->
-      <Card v-if="aiSuggestions.length > 0" variant="gradient" :padding="false">
+      <!-- AI Suggested Test Cases Section — enterprise feature (gated). -->
+      <Card v-if="INLINE_ENTERPRISE_UI && aiSuggestions.length > 0" variant="gradient" :padding="false">
         <template #header>
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-3">
@@ -337,10 +324,14 @@
                       <DocumentTextIcon class="h-4 w-4" />
                       Create Test
                     </button>
-                    <button @click="prepareGenerateTest(suite)" class="text-sm text-purple-600 hover:text-purple-700 font-medium flex items-center gap-1">
+                    <!-- Plan 03 Phase 2e — AI generation is an enterprise feature.
+                         The inline OSS button is gated by INLINE_ENTERPRISE_UI; the
+                         slot is filled by assure-enterprise-mfe. -->
+                    <button v-if="INLINE_ENTERPRISE_UI" @click="prepareGenerateTest(suite)" class="text-sm text-purple-600 hover:text-purple-700 font-medium flex items-center gap-1">
                       <SparklesIcon class="h-4 w-4" />
                       Generate with AI
                     </button>
+                    <ExtensionSlot name="assure.test-case.actions" :context="{ suite, projectId }" />
                   </div>
                 </div>
 
@@ -406,7 +397,14 @@
                             <ArrowPathIcon v-if="executingTestCase === testCase.id" class="h-4 w-4 animate-spin" />
                             <PlayIcon v-else class="h-4 w-4" />
                           </button>
+                          <!--
+                            Run with AI Autopilot — enterprise-only AI feature.
+                            Gated by INLINE_ENTERPRISE_UI (default false) so OSS
+                            does not show it; the enterprise MFE registers a
+                            replacement against assure.test-case.row-actions.
+                          -->
                           <button
+                            v-if="INLINE_ENTERPRISE_UI"
                             @click.stop="executingAutonomous === testCase.id ? stopExecution() : executeAutonomous(testCase)"
                             :disabled="executingAutonomous !== null && executingAutonomous !== testCase.id"
                             :class="[
@@ -420,6 +418,10 @@
                             <StopIcon v-if="executingAutonomous === testCase.id" class="h-4 w-4" />
                             <SparklesIcon v-else class="h-4 w-4" />
                           </button>
+                          <ExtensionSlot
+                            name="assure.test-case.row-actions"
+                            :context="{ testCase, projectId, executingAutonomous, onExecute: executeAutonomous, onStop: stopExecution }"
+                          />
                           <button
                             @click.stop="viewTestCode(testCase)"
                             class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-700 transition-colors"
@@ -527,7 +529,9 @@
                 class="text-sm border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-purple-500"
               >
                 <option value="all">All Runs</option>
-                <option value="autonomous">AI Autonomous</option>
+                <!-- AI Autonomous is an enterprise feature — hide the filter
+                     option in OSS-only deployments. -->
+                <option v-if="INLINE_ENTERPRISE_UI" value="autonomous">AI Autonomous</option>
                 <option value="manual">Manual Execution</option>
               </select>
               <Button v-if="testRuns.length > 0" size="sm" variant="danger" @click="clearProjectHistory">
@@ -864,6 +868,11 @@
 
             <!-- Expanded Run Details -->
             <div v-if="expandedRun === run.id" class="mt-4 pl-14">
+              <!-- Plan 03 Phase 2e — enterprise contributes run-detail tabs here
+                   (e.g. the Cost tab driven by Browserbase + AI token spend).
+                   Empty in an OSS deployment. -->
+              <ExtensionSlot name="assure.test-run.tabs" :context="{ run, projectId }" />
+
               <!-- Failure Reason & Screenshot -->
               <div v-if="run.status === 'failed' && (run.error_message || run.results?.failure_reason)" class="mb-4 border border-red-200 dark:border-red-800 rounded-lg overflow-hidden bg-red-50 dark:bg-red-900/15">
                 <div class="px-4 py-3 border-b border-red-200 dark:border-red-800">
@@ -1483,6 +1492,9 @@ import StepEditor from '@/components/StepEditor.vue'
 import CodeWorkspace from '@/components/CodeWorkspace.vue'
 import { assureApi } from '@/services/assureApi'
 import { usePermissions } from '@/composables/usePermissions'
+// Plan 03 Phase 2e — extension seam for enterprise overlays.
+import { ExtensionSlot } from '@plate/shell-sdk'
+import { INLINE_ENTERPRISE_UI } from '@/config/featureFlags'
 
 // Setup permissions
 const { canCreateTest, canUpdateTest, canDeleteTest, canTriggerTestRun, isEditor } = usePermissions()

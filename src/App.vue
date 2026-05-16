@@ -8,6 +8,8 @@ import {
   FolderIcon,
   ArrowLeftOnRectangleIcon,
 } from '@heroicons/vue/24/outline'
+// Plan 03 Phase 2e — extension seam for enterprise overlays.
+import { ExtensionSlot } from '@plate/shell-sdk'
 
 const route = useRoute()
 const tokenGate = ref(null)
@@ -89,6 +91,9 @@ function handleLogout() {
                   <component :is="item.icon" class="w-4 h-4" />
                   {{ item.name }}
                 </RouterLink>
+                <!-- Plan 03 Phase 2e — enterprise nav entries (e.g. the
+                     Knowledge Base section) are injected here. Empty in OSS. -->
+                <ExtensionSlot name="assure.sidebar.sections" :context="{ currentPath: route.path }" />
               </div>
             </div>
 

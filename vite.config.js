@@ -20,7 +20,10 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url))
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // Resolve shell-sdk from source during dev — no separate build step
+      // needed (mirrors shell/vite.config.ts). Plan 03 Phase 2e.
+      '@plate/shell-sdk': fileURLToPath(new URL('../shell-sdk/src/index.ts', import.meta.url))
     }
   },
   server: {
