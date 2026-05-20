@@ -169,57 +169,14 @@
         </div>
       </Card>
 
-      <!-- AI Suggested Test Cases Section — enterprise feature (gated). -->
-      <Card v-if="INLINE_ENTERPRISE_UI && aiSuggestions.length > 0" variant="gradient" :padding="false">
-        <template #header>
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-3">
-              <div class="p-2 bg-purple-600 rounded-lg">
-                <BoltIcon class="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <h2 class="text-lg font-semibold text-slate-900 dark:text-white">AI Suggested Test Scenarios</h2>
-                <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Review and accept AI-generated test suggestions</p>
-              </div>
-            </div>
-            <Badge variant="purple">{{ aiSuggestions.length }} suggestions</Badge>
-          </div>
-        </template>
-
-        <div class="p-5 space-y-3 max-h-96 overflow-y-auto">
-          <div
-            v-for="(suggestion, idx) in aiSuggestions"
-            :key="suggestion.id || idx"
-            class="bg-white dark:bg-slate-800 rounded-xl p-4 border border-purple-100 dark:border-purple-800 hover:border-purple-300 dark:hover:border-purple-600 transition-colors group"
-          >
-            <div class="flex items-start justify-between">
-              <div class="flex-1">
-                <div class="flex items-center gap-2 mb-2">
-                  <Badge :variant="getPriorityVariant(suggestion.priority)">{{ suggestion.priority || 'medium' }}</Badge>
-                  <h4 class="font-semibold text-slate-900 dark:text-white">{{ suggestion.name || suggestion.title || 'Untitled Scenario' }}</h4>
-                </div>
-                <p class="text-sm text-slate-600 dark:text-slate-400">{{ suggestion.description }}</p>
-                <div class="flex items-center gap-3 mt-2">
-                  <span class="text-xs text-slate-500">{{ suggestion.steps?.length || 0 }} steps</span>
-                  <span v-if="suggestion.confidence" class="text-xs text-purple-600 dark:text-purple-400 font-medium">{{ suggestion.confidence }}% confidence</span>
-                </div>
-              </div>
-              <div class="flex items-center gap-2 flex-shrink-0 ml-3">
-                <Button size="sm" variant="purple" @click="acceptSuggestion(suggestion)" class="opacity-0 group-hover:opacity-100">
-                  <template #icon><PlusIcon class="h-3 w-3" /></template>
-                  Accept
-                </Button>
-                <button
-                  @click="dismissSuggestion(suggestion)"
-                  class="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/40 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
-                >
-                  <XMarkIcon class="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Card>
+      <!-- AI Suggested Test Scenarios — enterprise feature. The overlay
+           (assure-enterprise-mfe → SuggestedTests.vue) fills this slot and
+           owns presentation; OSS keeps the suggestion data + accept/dismiss
+           handlers and passes them through context. Empty in OSS-only. -->
+      <ExtensionSlot
+        name="assure.project.suggestions"
+        :context="{ suggestions: aiSuggestions, onAccept: acceptSuggestion, onDismiss: dismissSuggestion }"
+      />
 
       <!-- Code Workspace (inline, replaces Test Suites when repo view is active) -->
       <CodeWorkspace
@@ -529,9 +486,12 @@
                 class="text-sm border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 focus:ring-2 focus:ring-purple-500"
               >
                 <option value="all">All Runs</option>
-                <!-- AI Autonomous is an enterprise feature — hide the filter
-                     option in OSS-only deployments. -->
-                <option v-if="INLINE_ENTERPRISE_UI" value="autonomous">AI Autonomous</option>
+                <!-- AI Autonomous filter — shown only when autonomous runs
+                     actually exist. A <select> cannot host an <ExtensionSlot>
+                     (it accepts only <option>/<optgroup>), so this is gated on
+                     data: OSS-only deployments never produce autonomous runs,
+                     so the option stays hidden without an enterprise flag. -->
+                <option v-if="testRuns.some(r => r.execution_mode === 'autonomous')" value="autonomous">AI Autonomous</option>
                 <option value="manual">Manual Execution</option>
               </select>
               <Button v-if="testRuns.length > 0" size="sm" variant="danger" @click="clearProjectHistory">

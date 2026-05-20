@@ -340,51 +340,24 @@
                 <p class="text-red-500 dark:text-red-400/80 mt-0.5">{{ idx === 0 ? 'The first step is an unresolved helper (' + step.action + '). This test cannot execute until this step is replaced with concrete actions or API configuration.' : (step.metadata?.import_note || 'Edit this step to replace it with concrete actions (fill, click, etc.).') }}</p>
               </div>
             </div>
-            <!-- AI-expanded step info banner — enterprise feature (gated). -->
-            <div v-else-if="INLINE_ENTERPRISE_UI && step.metadata?.ai_expanded" class="mt-1 flex items-start gap-1.5 text-[11px] text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-900/20 border border-violet-200 dark:border-violet-800 rounded px-2 py-1.5">
-              <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
-              <div>
-                <p class="font-medium">AI-expanded from {{ step.metadata.ai_source }}</p>
-                <p class="text-violet-500 dark:text-violet-400/80 mt-0.5">Confidence: {{ step.metadata.ai_confidence }}% — Review this step to verify correctness.</p>
-              </div>
-            </div>
-            <!-- Agent Bridge: pending suggestion banner — enterprise feature (gated). -->
-            <div v-else-if="INLINE_ENTERPRISE_UI && step.metadata?.agent_suggestion_pending" class="mt-1 flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5">
-              <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
-              <div class="flex-1 min-w-0">
-                <p class="font-medium">AI suggestion available — review required</p>
-                <p class="text-amber-500 dark:text-amber-400/80 mt-0.5">
-                  Confidence: {{ Math.round((step.metadata.agent_confidence || 0) * 100) }}%
-                  <span v-if="step.metadata.agent_repaired_selector"> · Suggested: <span class="font-mono">{{ step.metadata.agent_repaired_selector }}</span></span>
-                  <span v-if="step.metadata.agent_strategy"> · Strategy: {{ step.metadata.agent_strategy }}</span>
-                </p>
-                <div class="flex gap-2 mt-1.5">
-                  <button
-                    @click="$emit('accept-agent-suggestion', idx)"
-                    class="px-2 py-0.5 rounded text-[10px] font-medium bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/40 dark:text-green-300 dark:hover:bg-green-900/70 transition-colors"
-                  >Accept</button>
-                  <button
-                    @click="$emit('reject-agent-suggestion', idx)"
-                    class="px-2 py-0.5 rounded text-[10px] font-medium bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/70 transition-colors"
-                  >Reject</button>
-                </div>
-              </div>
-            </div>
-            <!-- Agent Bridge: auto-healed step banner — Plan 03 Phase 2e: this is
-                 an enterprise badge, gated by INLINE_ENTERPRISE_UI. When the
-                 flag is off the chain falls through (no healed step matches the
-                 remaining branches) and the assure.test-step.badges slot above
-                 carries the enterprise rendering instead. -->
-            <div v-else-if="INLINE_ENTERPRISE_UI && step.metadata?.agent_healed" class="mt-1 flex items-start gap-1.5 text-[11px] text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded px-2 py-1.5">
-              <SparklesIcon class="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
-              <div>
-                <p class="font-medium">AI Healed<span v-if="step.metadata.auto_applied"> — auto-applied</span></p>
-                <p class="text-green-500 dark:text-green-400/80 mt-0.5">
-                  Confidence: {{ Math.round((step.metadata.agent_confidence || 0) * 100) }}%
-                  <span v-if="step.metadata.original_selector"> · <span class="font-mono line-through opacity-60">{{ step.metadata.original_selector }}</span> → <span class="font-mono">{{ step.selector }}</span></span>
-                  <span v-if="step.metadata.agent_strategy"> · {{ step.metadata.agent_strategy }}</span>
-                </p>
-              </div>
+            <!-- Enterprise step banners (AI-expanded, pending agent suggestion).
+                 The enterprise overlay fills assure.test-step.banner; in OSS the
+                 slot is empty and renders nothing. One v-else-if branch keeps the
+                 surrounding banner chain intact. agent_healed is intentionally
+                 omitted — the assure.test-step.badges slot already carries it. -->
+            <div
+              v-else-if="step.metadata?.ai_expanded || step.metadata?.agent_suggestion_pending"
+              class="mt-1"
+            >
+              <ExtensionSlot
+                name="assure.test-step.banner"
+                :context="{
+                  step,
+                  stepIdx: idx,
+                  onAccept: () => $emit('accept-agent-suggestion', idx),
+                  onReject: () => $emit('reject-agent-suggestion', idx),
+                }"
+              />
             </div>
             <!-- Network route step metadata banner -->
             <div v-else-if="step.type === 'network_route' && step.metadata?.route_url" class="mt-1 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded px-2 py-1.5">
@@ -868,7 +841,6 @@ import {
   KeyIcon,
   XMarkIcon,
   ChevronRightIcon,
-  SparklesIcon,
   InformationCircleIcon,
 } from '@heroicons/vue/24/outline'
 import { assureApi } from '@/services/assureApi'
