@@ -15,6 +15,12 @@ export default defineConfig({
         './TestProjectsView': './src/views/TestProjectsView.vue',
         './TestProjectDetailView': './src/views/TestProjectDetailView.vue',
       },
+      // Consume the enterprise overlay so its manifest setup() can register
+      // extensions into this MFE's <ExtensionSlot>s. Federation works in a
+      // built bundle (vite build + vite preview), not vite dev.
+      remotes: {
+        assureEnterpriseMfe: 'http://localhost:3103/assets/remoteEntry.js',
+      },
       shared: ['vue', 'vue-router']
     })
   ],
@@ -31,6 +37,11 @@ export default defineConfig({
     strictPort: true,
     cors: true,
     hmr: { port: 3003 }
+  },
+  preview: {
+    port: 3003,
+    strictPort: true,
+    cors: true,
   },
   build: {
     target: 'esnext',

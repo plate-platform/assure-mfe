@@ -25,6 +25,26 @@ window.addEventListener('message', (event) => {
   }
 })
 
-const app = createApp(App)
-app.use(router)
-app.mount('#app')
+// Load the enterprise overlay (if its federation remote is reachable) and run
+// its manifest setup() so it can registerExtension() into this MFE's
+// <ExtensionSlot>s. Must happen before mount — ExtensionSlot reads the registry
+// when it renders. If :3103 isn't running (OSS mode) the import rejects and we
+// mount the plain OSS UI.
+async function bootstrapEnterpriseOverlay() {
+  try {
+    const mod = await import('assureEnterpriseMfe/manifest')
+    const manifest = mod?.default ?? mod
+    if (typeof manifest?.setup === 'function') {
+      manifest.setup()
+      console.log('[assure-mfe] enterprise overlay registered:', manifest.name)
+    }
+  } catch (e) {
+    console.warn('[assure-mfe] enterprise overlay not loaded (OSS mode or :3103 down):', e?.message ?? e)
+  }
+}
+
+bootstrapEnterpriseOverlay().finally(() => {
+  const app = createApp(App)
+  app.use(router)
+  app.mount('#app')
+})
