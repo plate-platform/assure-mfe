@@ -121,8 +121,12 @@ function handleTokenMessage(event) {
 
 function checkExistingToken() {
   const config = getConfig()
-  if (config.AUTH_ENABLED === false) {
-    console.log('[TokenGate] Auth disabled in config, bypassing authentication')
+  // Embedded in the shell (running inside an iframe) → the shell owns
+  // authentication and broadcasts the token via postMessage; an embedded
+  // MFE must never show its own login card (it can't anyway — Authentik
+  // refuses to load framed). Standalone (window.self === window.top) gates.
+  if (config.AUTH_ENABLED === false || window.self !== window.top) {
+    console.log('[TokenGate] Auth handled by shell / disabled — bypassing local gate')
     hasToken.value = true
     return true
   }
