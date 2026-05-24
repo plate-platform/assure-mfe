@@ -2063,6 +2063,17 @@ const startRunPolling = (runId) => {
       if (run?.results?.summary) {
         latestReasoning.value = run.results.summary
       }
+      // Mirror the freshly-fetched run into testRuns so the Recent Test Runs
+      // panel — which iterates testRuns.value, not liveRunSteps — re-renders
+      // new step results in-place. Without this, expanding a running run
+      // shows only the steps present at the initial fetch and you have to
+      // navigate away and back to see new ones land.
+      if (run?.id) {
+        const idx = testRuns.value.findIndex(r => r.id === run.id)
+        if (idx >= 0) {
+          testRuns.value[idx] = { ...testRuns.value[idx], ...run }
+        }
+      }
       // Stop polling if run is complete
       if (run?.status === 'passed' || run?.status === 'failed' || run?.status === 'cancelled') {
         await handleRunComplete(run.status)
