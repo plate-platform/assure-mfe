@@ -1,297 +1,172 @@
 <template>
   <div v-if="!hasToken" class="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-purple-50 to-indigo-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-800 p-4">
-    <div class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/60 dark:border-slate-700/60 rounded-2xl shadow-xl max-w-md w-full p-8 space-y-6">
+    <div class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-slate-200/60 dark:border-slate-700/60 rounded-2xl shadow-xl max-w-md w-full p-8 space-y-6 text-center">
       <!-- Logo -->
-      <div class="text-center">
-        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-purple-500 to-indigo-500 rounded-2xl shadow-lg mb-4">
-          <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-        </div>
-        <h1 class="text-3xl font-bold bg-gradient-to-r from-purple-600 to-indigo-600 bg-clip-text text-transparent mb-2">Assure</h1>
-        <p class="text-slate-600 dark:text-slate-400">Standalone Mode - Authentication Required</p>
+      <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-purple-500 to-indigo-500 rounded-2xl shadow-lg">
+        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+      </div>
+      <h1 class="text-3xl font-bold bg-gradient-to-r from-purple-600 to-indigo-600 bg-clip-text text-transparent">Assure</h1>
+
+      <!-- Waiting for the shell's token -->
+      <div v-if="loading" class="flex items-center justify-center gap-3 py-2">
+        <svg class="animate-spin h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <span class="text-slate-700 dark:text-slate-300 font-medium">{{ loadingMessage }}</span>
       </div>
 
-      <!-- Error Message -->
-      <div v-if="error" class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-4">
-        <p class="text-sm text-red-800 dark:text-red-300">{{ error }}</p>
-      </div>
-
-      <!-- Loading State -->
-      <div v-if="loading" class="text-center py-8">
-        <div class="inline-flex items-center gap-3">
-          <svg class="animate-spin h-8 w-8 text-purple-600" fill="none" viewBox="0 0 24 24">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          <span class="text-slate-700 dark:text-slate-300 font-medium">{{ loadingMessage }}</span>
-        </div>
-      </div>
-
-      <!-- Login Button -->
-      <div v-else>
-        <button
-          @click="handleOAuthLogin"
-          class="w-full py-4 px-6 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-semibold rounded-xl shadow-lg shadow-purple-500/25 hover:shadow-purple-500/40 transition-all duration-200 flex items-center justify-center gap-3 text-lg"
-        >
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
-          </svg>
-          <span>Login with Authentik</span>
-        </button>
-      </div>
-
-      <!-- Help Text -->
-      <div class="pt-4 border-t border-slate-200 dark:border-slate-700">
-        <p class="text-xs text-slate-500 dark:text-slate-400 text-center">
-          When embedded in the Shell, authentication is automatic
-        </p>
-      </div>
+      <!-- No token arrived — assure runs embedded; the shell owns auth -->
+      <p v-else class="text-slate-600 dark:text-slate-400 text-sm">
+        Authentication is handled by the Plate shell. Open Assure from the shell to continue.
+      </p>
     </div>
   </div>
-  
+
   <slot v-else></slot>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+// TokenGate holds rendering until the embedding Plate shell hands this MFE an
+// auth token. The shell (cross-origin host) broadcasts the bearer token via
+// postMessage; assure runs inside its iframe and never authenticates on its
+// own. The standalone OAuth login that used to live here was removed — assure
+// is only ever used embedded in the shell, and a framed login can't work
+// (Authentik refuses to be iframed) and only raced the shell's token handoff.
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 
-const route = useRoute()
-const router = useRouter()
-
-const error = ref('')
 const loading = ref(false)
 const loadingMessage = ref('')
 const hasToken = ref(false)
+// Interval handle used while waiting for the shell's token broadcast.
+let tokenPoll = null
 
 const emit = defineEmits(['token-set'])
 
-// OAuth2 configuration
-const getConfig = () => window.__ASSURE_CONFIG__ || {
-  AUTH_AUTHORITY: 'http://localhost:9000/application/o/',
-  AUTH_CLIENT_ID: 'plate-ui',
-  AUTH_REDIRECT_URI: window.location.origin + '/',
-  AUTH_SCOPE: 'openid profile email'
-}
+const getConfig = () => window.__ASSURE_CONFIG__ || {}
 
-// Check for existing token on mount
 onMounted(() => {
-  // Listen for token from parent window (shell) via postMessage
   window.addEventListener('message', handleTokenMessage)
-  
-  // Check if running embedded in shell first
-  if (checkExistingToken()) {
-    // Token found (either from shell or localStorage), skip login
-    return
-  }
-  
-  // Only handle OAuth callback in standalone mode
-  handleOAuthCallback()
+  checkExistingToken()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('message', handleTokenMessage)
+  if (tokenPoll) { clearInterval(tokenPoll); tokenPoll = null }
 })
 
 function handleTokenMessage(event) {
-  // Verify origin for security
-  const allowedOrigins = ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002', 'http://localhost:3003', 'http://localhost:3004', 'http://localhost:3005']
-  
+  // Only trust messages from the shell / sibling MFE origins.
+  const allowedOrigins = [
+    'http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002',
+    'http://localhost:3003', 'http://localhost:3004', 'http://localhost:3005',
+  ]
   if (!allowedOrigins.includes(event.origin)) {
     console.warn('[TokenGate] Rejected message from unknown origin:', event.origin)
     return
   }
-  
+
   if (event.data?.type === 'plate:auth:token' && event.data?.token) {
-    console.log('[TokenGate] Received token from parent window via postMessage')
+    console.log('[TokenGate] Received token from shell via postMessage')
+    openGate(event.data.token)
+  }
+
+  // OSS / auth-disabled: the shell tells us no token is coming and the backend
+  // isn't enforcing auth — render without one.
+  if (event.data?.type === 'plate:auth:disabled') {
+    console.log('[TokenGate] Shell signalled auth disabled — rendering')
+    if (tokenPoll) { clearInterval(tokenPoll); tokenPoll = null }
+    loading.value = false
     hasToken.value = true
-    window.__PLATE_AUTH_TOKEN__ = event.data.token
-    // Update localStorage so API calls get the fresh token
-    localStorage.setItem('plate_auth_token', event.data.token)
-    emit('token-set', event.data.token)
   }
-  
-  // Handle theme changes from shell
+
+  // Theme changes from the shell.
   if (event.data?.type === 'plate:theme:changed' && event.data?.theme) {
-    console.log('[TokenGate] Received theme change from shell:', event.data.theme)
-    if (event.data.theme === 'dark') {
-      document.documentElement.classList.add('dark')
-    } else {
-      document.documentElement.classList.remove('dark')
-    }
+    document.documentElement.classList.toggle('dark', event.data.theme === 'dark')
   }
+}
+
+// openGate records the token where assureApi.getAuthToken() reads it and lets
+// the app render. Idempotent — safe whether the token arrived via the
+// postMessage listener or the global poll.
+function openGate(token) {
+  if (tokenPoll) { clearInterval(tokenPoll); tokenPoll = null }
+  loading.value = false
+  hasToken.value = true
+  window.__PLATE_AUTH_TOKEN__ = token
+  localStorage.setItem('plate_auth_token', token)
+  emit('token-set', token)
 }
 
 function checkExistingToken() {
   const config = getConfig()
-  // Embedded in the shell (running inside an iframe) → the shell owns
-  // authentication and broadcasts the token via postMessage; an embedded
-  // MFE must never show its own login card (it can't anyway — Authentik
-  // refuses to load framed). Standalone (window.self === window.top) gates.
-  if (config.AUTH_ENABLED === false || window.self !== window.top) {
-    console.log('[TokenGate] Auth handled by shell / disabled — bypassing local gate')
+
+  // Auth fully disabled → render immediately, no token needed.
+  if (config.AUTH_ENABLED === false) {
+    console.log('[TokenGate] Auth disabled — rendering without a token')
     hasToken.value = true
-    return true
+    return
   }
 
-  // Priority 1: Check if running in shell (has global token)
-  if (window.__PLATE_AUTH_TOKEN__) {
-    console.log('[TokenGate] Running in shell context, using shell authentication')
-    console.log('[TokenGate] Token found:', window.__PLATE_AUTH_TOKEN__.substring(0, 20) + '...')
-    hasToken.value = true
-    emit('token-set', window.__PLATE_AUTH_TOKEN__)
-    return true
+  // Token already present (set by the early main.js listener or a prior mount).
+  const existing = window.__PLATE_AUTH_TOKEN__ || localStorage.getItem('plate_auth_token')
+  if (existing) {
+    console.log('[TokenGate] Token already present, opening gate')
+    openGate(existing)
+    return
   }
-  
-  // Priority 2: Check localStorage (for standalone mode)
-  const storedToken = localStorage.getItem('plate_auth_token')
-  if (storedToken) {
-    console.log('[TokenGate] Running in standalone mode, using stored token')
-    hasToken.value = true
-    window.__PLATE_AUTH_TOKEN__ = storedToken
-    emit('token-set', storedToken)
-    return true
-  }
-  
-  console.log('[TokenGate] Running in standalone mode, authentication required')
-  return false
+
+  // No token yet: ask the shell for it and wait. Requesting (rather than only
+  // passively listening for the shell's load-time broadcast) closes the race
+  // where the iframe finishes booting after the shell already broadcast.
+  console.log('[TokenGate] Requesting token from shell')
+  loading.value = true
+  loadingMessage.value = 'Authenticating…'
+  requestTokenFromShell()
+  waitForShellToken()
 }
 
-// Generate PKCE code verifier and challenge
-function generateCodeVerifier() {
-  const array = new Uint8Array(32)
-  crypto.getRandomValues(array)
-  return btoa(String.fromCharCode(...array))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '')
-}
-
-async function generateCodeChallenge(verifier) {
-  const encoder = new TextEncoder()
-  const data = encoder.encode(verifier)
-  const hash = await crypto.subtle.digest('SHA-256', data)
-  return btoa(String.fromCharCode(...new Uint8Array(hash)))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '')
-}
-
-async function handleOAuthLogin() {
+function requestTokenFromShell() {
   try {
-    error.value = ''
-    const config = getConfig()
-    
-    // Generate PKCE parameters
-    const codeVerifier = generateCodeVerifier()
-    const codeChallenge = await generateCodeChallenge(codeVerifier)
-    const state = Math.random().toString(36).substring(7)
-    
-    // Store PKCE parameters
-    sessionStorage.setItem('oauth_code_verifier', codeVerifier)
-    sessionStorage.setItem('oauth_state', state)
-    
-    // Build authorization URL
-    const authUrl = new URL(`${config.AUTH_AUTHORITY}authorize/`)
-    authUrl.searchParams.set('client_id', config.AUTH_CLIENT_ID)
-    authUrl.searchParams.set('redirect_uri', config.AUTH_REDIRECT_URI)
-    authUrl.searchParams.set('response_type', 'code')
-    authUrl.searchParams.set('scope', config.AUTH_SCOPE)
-    authUrl.searchParams.set('state', state)
-    authUrl.searchParams.set('code_challenge', codeChallenge)
-    authUrl.searchParams.set('code_challenge_method', 'S256')
-    
-    // Redirect to Authentik
-    window.location.href = authUrl.toString()
-    
-  } catch (err) {
-    error.value = 'Failed to initiate login: ' + err.message
-    console.error('OAuth login error:', err)
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'plate:auth:request-token' }, '*')
+    }
+  } catch {
+    // Not embedded / parent unreachable — the poll + timeout handle it.
   }
 }
 
-async function handleOAuthCallback() {
-  // Check if this is an OAuth callback
-  const code = route.query.code
-  const state = route.query.state
-  
-  if (!code || !state) return
-  
-  try {
-    loading.value = true
-    loadingMessage.value = 'Completing login...'
-    
-    const config = getConfig()
-    
-    // Verify state
-    const savedState = sessionStorage.getItem('oauth_state')
-    if (state !== savedState) {
-      throw new Error('Invalid state parameter')
+// Poll the global as a safety net (covers a token captured by the early
+// main.js listener before our own listener attached). After the timeout, stop
+// the spinner and show the "open via shell" message — the postMessage listener
+// stays active, so a token that arrives later (e.g. the user logs into the
+// shell afterwards) still opens the gate.
+function waitForShellToken() {
+  const started = Date.now()
+  tokenPoll = setInterval(() => {
+    const t = window.__PLATE_AUTH_TOKEN__ || localStorage.getItem('plate_auth_token')
+    if (t) {
+      openGate(t)
+    } else if (Date.now() - started > 8000) {
+      // Fail OPEN: render anyway rather than trapping the user behind a
+      // spinner. If auth is genuinely required and absent, child API calls
+      // surface a 401 normally; in OSS/auth-disabled mode they just succeed.
+      clearInterval(tokenPoll); tokenPoll = null
+      console.warn('[TokenGate] No token from shell after 8s — rendering anyway')
+      loading.value = false
+      hasToken.value = true
     }
-    
-    // Get code verifier
-    const codeVerifier = sessionStorage.getItem('oauth_code_verifier')
-    if (!codeVerifier) {
-      throw new Error('Missing code verifier')
-    }
-    
-    // Exchange code for token
-    const tokenUrl = `${config.AUTH_AUTHORITY}token/`
-    const response = await fetch(tokenUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: code,
-        redirect_uri: config.AUTH_REDIRECT_URI,
-        client_id: config.AUTH_CLIENT_ID,
-        code_verifier: codeVerifier,
-      })
-    })
-    
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}))
-      throw new Error(errorData.error_description || errorData.error || 'Token exchange failed')
-    }
-    
-    const tokenData = await response.json()
-    
-    // Store token
-    localStorage.setItem('plate_auth_token', tokenData.access_token)
-    if (tokenData.refresh_token) {
-      localStorage.setItem('plate_refresh_token', tokenData.refresh_token)
-    }
-    
-    // Clean up OAuth session data
-    sessionStorage.removeItem('oauth_code_verifier')
-    sessionStorage.removeItem('oauth_state')
-    
-    // Remove query params and reload
-    router.replace({ query: {} })
-    
-    hasToken.value = true
-    emit('token-set', tokenData.access_token)
-    
-  } catch (err) {
-    error.value = 'Login failed: ' + err.message
-    console.error('OAuth callback error:', err)
-    
-    // Clean up
-    sessionStorage.removeItem('oauth_code_verifier')
-    sessionStorage.removeItem('oauth_state')
-    router.replace({ query: {} })
-  } finally {
-    loading.value = false
-    loadingMessage.value = ''
-  }
+  }, 100)
 }
 
-// Expose method to clear token (for logout)
+// Exposed for the standalone-nav logout button (only rendered when not embedded).
 defineExpose({
   clearToken() {
     localStorage.removeItem('plate_auth_token')
-    localStorage.removeItem('plate_refresh_token')
+    delete window.__PLATE_AUTH_TOKEN__
     hasToken.value = false
-    error.value = ''
-  }
+  },
 })
 </script>

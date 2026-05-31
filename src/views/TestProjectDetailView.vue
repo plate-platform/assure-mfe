@@ -188,6 +188,7 @@
         @run-started="onWorkspaceRunStarted"
         @run-ended="onWorkspaceRunEnded"
         @run-progress="onWorkspaceRunProgress"
+        @run-step="onWorkspaceRunStep"
       />
 
       <!-- Test Suites Section -->
@@ -503,7 +504,7 @@
         </template>
 
         <!-- Live Test Run Panel (Shows at the top when running) -->
-        <div v-if="executingAutonomous || executingTestCase || executingSuite" class="bg-blue-50/50 dark:bg-blue-900/20 border-b border-slate-200 dark:border-slate-700">
+        <div v-if="executingAutonomous || executingTestCase || executingSuite || executingWorkspace" class="bg-blue-50/50 dark:bg-blue-900/20 border-b border-slate-200 dark:border-slate-700">
           <div class="px-5 py-4 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" @click="isLiveRunExpanded = !isLiveRunExpanded">
             <div class="flex items-center justify-between group">
               <div class="flex items-center gap-4">
@@ -568,7 +569,7 @@
                     </tr>
                   </thead>
                   <tbody class="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
-                    <template v-for="(step, index) in liveRunSteps" :key="index">
+                    <template v-for="(step, index) in liveStepsOrdered" :key="index">
                       <!-- Setup info banner (beforeEach setup — not a numbered step) -->
                       <tr v-if="step.type === 'setup_info'">
                         <td colspan="4" class="px-3 py-2">
@@ -1510,6 +1511,7 @@ const runningAllTests = ref(false)
 const executingSuite = ref(null)
 const executingTestCase = ref(null)
 const executingAutonomous = ref(null)
+const executingWorkspace = ref(false) // true while a Repo View (workspace) run streams live steps
 const executingTestCaseName = ref('')
 const browserSession = ref(null)
 const latestReasoning = ref('')
@@ -1517,6 +1519,20 @@ const isThinking = ref(false)
 const testRunFilter = ref('all')
 const aiSuggestions = ref([])
 const liveRunSteps = ref([])
+// Live steps stream in completion order, interleaved across parallel specs.
+// Group them by spec (the part of the description before " › ") so the live
+// table matches the spec-grouped layout of the final result table. Group order
+// follows first appearance; within a group, arrival (execution) order is kept.
+const liveStepsOrdered = computed(() => {
+  const groups = new Map()
+  for (const s of liveRunSteps.value) {
+    const desc = typeof s.description === 'string' ? s.description : ''
+    const key = desc.includes(' › ') ? desc.split(' › ')[0] : desc
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(s)
+  }
+  return Array.from(groups.values()).flat()
+})
 const isLiveRunExpanded = ref(true)
 const activeRunId = ref(null)
 const expandedStepIndex = ref(null)
@@ -1602,10 +1618,24 @@ const changePage = (newPage) => {
 // ── Workspace run event handlers ──────────────────────────────────────────────
 function onWorkspaceRunStarted() {
   workspaceLiveStats.value = { passed: 0, failed: 0 }
+  // Drive the Live Run panel (it renders liveRunSteps) for the workspace run,
+  // and clear any prior steps so this run starts fresh.
+  executingWorkspace.value = true
+  liveRunSteps.value = []
   fetchTestRuns()
   if (!workspacePollTimer) {
     workspacePollTimer = setInterval(fetchTestRuns, 4000)
   }
+}
+
+// Each per-action step the workspace run reporter emits (via the run's SSE
+// step_complete events, forwarded by CodeWorkspace). Dedup by step_number; the
+// liveStepsOrdered computed groups them by spec for display.
+function onWorkspaceRunStep(step) {
+  if (!step) return
+  const idx = liveRunSteps.value.findIndex(s => s.step_number === step.step_number)
+  if (idx >= 0) liveRunSteps.value[idx] = step
+  else liveRunSteps.value.push(step)
 }
 
 function onWorkspaceRunEnded() {
@@ -1613,6 +1643,7 @@ function onWorkspaceRunEnded() {
     clearInterval(workspacePollTimer)
     workspacePollTimer = null
   }
+  executingWorkspace.value = false
   workspaceLiveStats.value = { passed: 0, failed: 0 }
   setTimeout(fetchTestRuns, 500)
 }

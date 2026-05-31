@@ -39,6 +39,16 @@
             <span class="w-1.5 h-1.5 rounded-full" :class="workspace.status === 'ready' ? 'bg-green-400' : 'bg-yellow-400'"></span>
             {{ workspace.status === 'ready' ? 'Workspace Ready' : 'Stale' }}
           </span>
+          <!-- Origin chip: Imported / Generated / Detached -->
+          <span v-if="originLabel" class="inline-flex items-center rounded px-2 py-0.5 text-[10px] font-sans font-semibold border"
+            :class="isImported ? 'bg-blue-600/20 text-blue-300 border-blue-500/30'
+                    : isGenerated ? 'bg-purple-600/20 text-purple-300 border-purple-500/30'
+                    : 'bg-orange-600/20 text-orange-300 border-orange-500/30'"
+            :title="isGenerated ? 'Generated from native test cases. Edit in Native View.'
+                    : isDetached ? 'Detached workspace. Assure no longer regenerates this code from Native View.'
+                    : 'Imported from a GitHub repository.'">
+            {{ originLabel }}
+          </span>
           <!-- Workspace metadata -->
           <span v-if="workspace?.branch" class="text-[11px] font-mono text-[#858585]">
             {{ workspace.branch }}<span v-if="workspace.commit_sha"> · {{ workspace.commit_sha.slice(0,7) }}</span>
@@ -64,8 +74,10 @@
 
           <!-- Run / Stop button -->
           <button @click="isRunning ? stopRun() : startRun()"
-            :disabled="workspace?.status === 'stale'"
-            :title="isRunning ? 'Stop run' : testFileTarget ? `Run ${testFileTarget.label}` : 'Run all tests'"
+            :disabled="workspace?.status === 'stale' || isGenerating || isGenerateError"
+            :title="isGenerating ? 'Workspace generation is in progress'
+                     : isGenerateError ? 'Workspace generation failed; regenerate before running'
+                     : isRunning ? 'Stop run' : testFileTarget ? `Run ${testFileTarget.label}` : 'Run all tests'"
             class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-sans font-medium rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             :class="isRunning ? 'bg-red-700 hover:bg-red-600 text-white' : 'bg-[#16a34a] hover:bg-[#15803d] text-white'">
             <!-- Stop square -->
@@ -86,13 +98,112 @@
         </div>
       </div>
 
-      <!-- ── Stale workspace banner ────────────────────────────── -->
-      <div v-if="workspace?.status === 'stale'"
+      <!-- ── Stale workspace banner (imported workspaces) ─────── -->
+      <div v-if="workspace?.status === 'stale' && !isGenerated"
         class="flex items-center gap-3 px-4 py-2 bg-yellow-900/30 border-b border-yellow-600/30 flex-shrink-0">
         <ExclamationTriangleIcon class="h-4 w-4 text-yellow-400 flex-shrink-0" />
         <span class="text-xs font-sans text-yellow-300">
           Workspace is stale — the cloned repo directory no longer exists. Re-import the project to restore it.
         </span>
+      </div>
+
+      <!-- ── Native-project empty state (no workspace yet) ────── -->
+      <div v-if="!workspaceView?.workspace && canGenerate"
+        class="flex items-center justify-between gap-3 px-4 py-2 bg-purple-900/20 border-b border-purple-600/30 flex-shrink-0">
+        <div class="flex items-center gap-3">
+          <CodeBracketSquareIcon class="h-4 w-4 text-purple-300 flex-shrink-0" />
+          <span class="text-xs font-sans text-purple-200">
+            This project was created natively in Assure. Generate a Playwright TypeScript workspace to view and run the test code.
+          </span>
+        </div>
+        <button @click="runGenerate" :disabled="generateBusy"
+          class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-sans font-medium rounded bg-purple-600 hover:bg-purple-500 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+          <span v-if="generateBusy">Generating…</span>
+          <span v-else>Generate Workspace</span>
+        </button>
+      </div>
+
+      <!-- ── Native project with no Base URL set (cannot generate) ── -->
+      <div v-if="!workspaceView?.workspace && !canGenerate && workspaceView && !isImported"
+        class="flex items-center gap-3 px-4 py-2 bg-yellow-900/30 border-b border-yellow-600/30 flex-shrink-0">
+        <ExclamationTriangleIcon class="h-4 w-4 text-yellow-400 flex-shrink-0" />
+        <span class="text-xs font-sans text-yellow-300">
+          Set a Base URL in project settings, then generate the workspace.
+        </span>
+      </div>
+
+      <!-- ── Generation in progress ────────────────────────────── -->
+      <div v-if="isGenerating"
+        class="flex items-center gap-3 px-4 py-2 bg-purple-900/30 border-b border-purple-600/30 flex-shrink-0">
+        <ArrowPathIcon class="h-4 w-4 text-purple-300 flex-shrink-0 animate-spin" />
+        <span class="text-xs font-sans text-purple-200">Generating workspace…</span>
+      </div>
+
+      <!-- ── Generated workspace banner (fresh) ────────────────── -->
+      <div v-if="isGenerated && !isStaleGenerated && !isGenerateError && !isGenerating"
+        class="flex items-center justify-between gap-3 px-4 py-2 bg-purple-900/20 border-b border-purple-600/30 flex-shrink-0">
+        <div class="flex items-center gap-3">
+          <CodeBracketSquareIcon class="h-4 w-4 text-purple-300 flex-shrink-0" />
+          <span class="text-xs font-sans text-purple-200">
+            Generated from native test cases. Edit in Native View.
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button v-if="canRegenerate" @click="runRegenerate()" :disabled="generateBusy"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded bg-[#3c3c3c] hover:bg-[#4c4c4c] text-[#cccccc] disabled:opacity-50">
+            <ArrowPathIcon class="h-3 w-3" />Regenerate
+          </button>
+          <button v-if="canDetach" @click="openDetachModal" :disabled="generateBusy"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-sans font-medium rounded bg-[#3c3c3c] hover:bg-[#4c4c4c] text-[#cccccc] disabled:opacity-50">
+            Edit code (detach)
+          </button>
+        </div>
+      </div>
+
+      <!-- ── Stale generated workspace banner ──────────────────── -->
+      <div v-if="isStaleGenerated && !isGenerateError && !isGenerating"
+        class="flex items-center justify-between gap-3 px-4 py-2 bg-amber-900/30 border-b border-amber-600/30 flex-shrink-0">
+        <div class="flex items-center gap-3">
+          <ExclamationTriangleIcon class="h-4 w-4 text-amber-300 flex-shrink-0" />
+          <span class="text-xs font-sans text-amber-200">
+            Native test cases changed after this workspace was generated.
+          </span>
+        </div>
+        <button v-if="canRegenerate" @click="runRegenerate()" :disabled="generateBusy"
+          class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-sans font-medium rounded bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50">
+          <ArrowPathIcon class="h-3.5 w-3.5" />Regenerate Workspace
+        </button>
+      </div>
+
+      <!-- ── Generation error banner ───────────────────────────── -->
+      <div v-if="isGenerateError"
+        class="flex items-center justify-between gap-3 px-4 py-2 bg-red-900/30 border-b border-red-600/30 flex-shrink-0">
+        <div class="flex items-center gap-3">
+          <ExclamationTriangleIcon class="h-4 w-4 text-red-300 flex-shrink-0" />
+          <span class="text-xs font-sans text-red-200">
+            Workspace generation failed{{ lastError ? `: ${lastError}` : '' }}
+          </span>
+        </div>
+        <button v-if="canRegenerate" @click="runRegenerate()" :disabled="generateBusy"
+          class="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-sans font-medium rounded bg-red-600 hover:bg-red-500 text-white disabled:opacity-50">
+          <ArrowPathIcon class="h-3.5 w-3.5" />Retry
+        </button>
+      </div>
+
+      <!-- ── Detached workspace banner ─────────────────────────── -->
+      <div v-if="isDetached"
+        class="flex items-center gap-3 px-4 py-2 bg-orange-900/20 border-b border-orange-600/30 flex-shrink-0">
+        <ExclamationTriangleIcon class="h-4 w-4 text-orange-300 flex-shrink-0" />
+        <span class="text-xs font-sans text-orange-200">
+          Detached workspace. Assure no longer regenerates this code from Native View.
+        </span>
+      </div>
+
+      <!-- ── Inline generate / detach errors ───────────────────── -->
+      <div v-if="generateError"
+        class="flex items-center justify-between gap-3 px-4 py-2 bg-red-900/30 border-b border-red-600/30 flex-shrink-0">
+        <span class="text-xs font-sans text-red-200">{{ generateError }}</span>
+        <button @click="generateError = null" class="text-[#858585] hover:text-[#cccccc] text-xs">✕</button>
       </div>
 
       <!-- ── Body: sidebar + editor ────────────────────────────── -->
@@ -136,11 +247,38 @@
                   </div>
                 </template>
 
-                <!-- No workspace yet -->
-                <div v-if="repoTreeLoaded && !repoTree && !repoTreeError && repoExpanded"
-                  class="ml-5 mt-1 text-[10px] font-sans text-[#555]">
-                  No workspace — import a project from GitHub first.
-                </div>
+                <!-- No workspace yet — message depends on origin / capability. -->
+                <template v-if="repoTreeLoaded && !repoTree && !repoTreeError && repoExpanded">
+                  <!-- Generation in progress (re-stated in the sidebar so it
+                       remains visible even when the banner is scrolled off). -->
+                  <div v-if="isGenerating"
+                    class="ml-5 mt-1 text-[10px] font-sans text-purple-300">
+                    Generating workspace…
+                  </div>
+
+                  <!-- Native project ready to generate. -->
+                  <div v-else-if="canGenerate"
+                    class="ml-5 mt-1 space-y-1">
+                    <p class="text-[10px] font-sans text-[#858585] leading-snug">
+                      Native project — no workspace yet. Generate to view tests as code.
+                    </p>
+                    <button @click="runGenerate" :disabled="generateBusy"
+                      class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-sans font-medium rounded bg-purple-600 hover:bg-purple-500 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+                      {{ generateBusy ? 'Generating…' : 'Generate Workspace' }}
+                    </button>
+                  </div>
+
+                  <!-- Native project missing Base URL — generation blocked. -->
+                  <div v-else-if="workspaceView && !workspaceView.workspace && !isImported"
+                    class="ml-5 mt-1 text-[10px] font-sans text-[#858585] leading-snug">
+                    Set a Base URL in project settings, then generate the workspace.
+                  </div>
+
+                  <!-- Imported workspace lost its directory, or legacy fallback. -->
+                  <div v-else class="ml-5 mt-1 text-[10px] font-sans text-[#555]">
+                    No workspace — import a project from GitHub first.
+                  </div>
+                </template>
               </div>
 
             </div>
@@ -267,6 +405,25 @@
         </div>
       </div>
 
+      <!-- ── Detach dialog ─────────────────────────────────────── -->
+      <div v-if="detachWarning" class="absolute inset-0 z-10 flex items-center justify-center bg-black/60">
+        <div class="bg-[#252526] border border-[#3c3c3c] rounded-lg p-6 max-w-md w-full mx-4 shadow-2xl font-sans">
+          <h3 class="text-sm font-semibold text-white mb-2">Detach workspace?</h3>
+          <p class="text-xs text-[#cccccc] mb-3">
+            This workspace was generated from native test cases. If you detach it, Assure will stop regenerating it from Native View, and you can edit the code directly.
+          </p>
+          <p class="text-xs text-[#858585] mb-4">
+            You can keep editing Native View, but those changes will no longer affect this code unless you re-generate (which will overwrite your edits).
+          </p>
+          <div class="flex justify-end gap-2">
+            <button @click="detachWarning = false" :disabled="detachBusy" class="px-3 py-1.5 text-xs font-medium rounded bg-[#3c3c3c] text-[#cccccc] hover:bg-[#4c4c4c] disabled:opacity-50">Cancel</button>
+            <button @click="confirmDetach" :disabled="detachBusy" class="px-3 py-1.5 text-xs font-medium rounded bg-orange-600 hover:bg-orange-500 text-white disabled:opacity-50">
+              {{ detachBusy ? 'Detaching…' : 'Detach and Edit' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
     </div>
   </Teleport>
 </template>
@@ -288,7 +445,7 @@ const props = defineProps({
   suites:  { type: Array,    default: () => [] },
   inline:  { type: Boolean,  default: false },
 })
-const emit = defineEmits(['close', 'run-started', 'run-ended', 'run-progress'])
+const emit = defineEmits(['close', 'run-started', 'run-ended', 'run-progress', 'run-step'])
 
 // ── Monaco instances (NOT reactive — avoids proxy/dispose bugs) ───────────────
 let editorInstance = null
@@ -307,6 +464,11 @@ const repoTreeLoaded  = ref(false)   // true after first successful fetch attemp
 const repoTreeError   = ref(null)
 const expandedRepoDirs = ref({})
 const workspace        = ref(null)
+const workspaceView    = ref(null)  // { workspace, current_generator, is_stale, can_generate, can_regenerate, can_detach, can_write }
+const generateBusy     = ref(false)
+const generateError    = ref(null)
+const detachWarning    = ref(false)
+const detachBusy       = ref(false)
 const cursorPos        = ref({ line: 1, col: 1 })
 const closeWarning     = ref(false)
 const minimized        = ref(false)
@@ -327,17 +489,41 @@ let   activeEventSource = null
 // ── Computed ──────────────────────────────────────────────────────────────────
 const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value) ?? null)
 
+// Workspace origin/state helpers. All driven by the server-computed flags on
+// WorkspaceView so the rules stay in one place.
+const wsOrigin = computed(() => workspaceView.value?.workspace?.origin || '')
+const wsStatus = computed(() => workspaceView.value?.workspace?.status || '')
+const isGenerating = computed(() => wsStatus.value === 'generating')
+const isGenerated  = computed(() => wsOrigin.value === 'generated')
+const isImported   = computed(() => wsOrigin.value === 'imported')
+const isDetached   = computed(() => wsOrigin.value === 'detached')
+const isGenerateError = computed(() => isGenerated.value && wsStatus.value === 'error')
+const isStaleGenerated = computed(() => isGenerated.value && !!workspaceView.value?.is_stale)
+const canGenerate = computed(() => !!workspaceView.value?.can_generate)
+const canRegenerate = computed(() => !!workspaceView.value?.can_regenerate)
+const canDetach = computed(() => !!workspaceView.value?.can_detach)
+const lastError = computed(() => workspaceView.value?.workspace?.last_error || '')
+const originLabel = computed(() => {
+  if (isImported.value) return 'Imported'
+  if (isGenerated.value) return 'Generated'
+  if (isDetached.value) return 'Detached'
+  return ''
+})
+
 const showMonaco = computed(() =>
   !!(activeTab.value && !activeTab.value.loading && !activeTab.value.error && activeTab.value.content)
 )
 
 // Derives a runnable test target from the currently open file.
 // Returns { label, filePath } only for files that match test-file naming conventions.
-// Non-test files and non-Java/Python files return null → Run button shows "Run All".
+// Non-test files return null → Run button shows "Run All".
 const testFileTarget = computed(() => {
   const path = activeTab.value?.id  // tab ID is the relative file path
   if (!path) return null
   const name = path.split('/').pop() ?? ''
+  // Playwright/TS-JS specs: foo.spec.ts, foo.test.ts (and .js/.mjs/.cjs).
+  const tsSpec = name.match(/^(.+)\.(spec|test)\.(ts|js|mjs|cjs)$/)
+  if (tsSpec) return { label: tsSpec[1], filePath: path }
   const javaTestSuffixes = ['Test.java', 'Tests.java', 'IT.java', 'Spec.java']
   for (const suf of javaTestSuffixes) {
     if (name.endsWith(suf)) return { label: name.slice(0, -'.java'.length), filePath: path }
@@ -368,6 +554,7 @@ async function reconnectRun(runId) {
           outputLines.value.push(line)
           nextTick(() => { if (outputEl.value) outputEl.value.scrollTop = outputEl.value.scrollHeight })
         },
+        onStep: (data) => { if (data?.step) emit('run-step', data.step) },
         onDone: (payload) => {
           runStatus.value = payload
           isRunning.value = false
@@ -399,10 +586,74 @@ async function reconnectRun(runId) {
 }
 
 onMounted(async () => {
+  loadWorkspaceMeta()
   loadRepoTree()
   const runId = savedRun(props.project?.id)
   if (runId) await reconnectRun(runId)
 })
+
+// ── Workspace metadata + generator actions ────────────────────────────────────
+async function loadWorkspaceMeta() {
+  if (!props.project?.id) return
+  try {
+    const data = await assureApi.getWorkspaceMeta(props.project.id)
+    workspaceView.value = data || null
+    if (data?.workspace) workspace.value = data.workspace
+  } catch (e) {
+    // Soft fail — the legacy /workspace/tree response below will populate
+    // a minimum workspace shape for imported repos.
+    workspaceView.value = null
+  }
+}
+
+async function runGenerate() {
+  if (!props.project?.id || generateBusy.value) return
+  generateBusy.value = true
+  generateError.value = null
+  try {
+    const data = await assureApi.generateWorkspace(props.project.id)
+    workspaceView.value = data || workspaceView.value
+    if (data?.workspace) workspace.value = data.workspace
+    await loadRepoTree()
+  } catch (e) {
+    generateError.value = e.message || 'Failed to generate workspace'
+  } finally {
+    generateBusy.value = false
+  }
+}
+
+async function runRegenerate({ force = false } = {}) {
+  if (!props.project?.id || generateBusy.value) return
+  generateBusy.value = true
+  generateError.value = null
+  try {
+    const data = await assureApi.regenerateWorkspace(props.project.id, { force })
+    workspaceView.value = data || workspaceView.value
+    if (data?.workspace) workspace.value = data.workspace
+    await loadRepoTree()
+  } catch (e) {
+    generateError.value = e.message || 'Failed to regenerate workspace'
+  } finally {
+    generateBusy.value = false
+  }
+}
+
+function openDetachModal() { detachWarning.value = true }
+
+async function confirmDetach() {
+  if (!props.project?.id || detachBusy.value) return
+  detachBusy.value = true
+  try {
+    const data = await assureApi.detachWorkspace(props.project.id)
+    workspaceView.value = data || workspaceView.value
+    if (data?.workspace) workspace.value = data.workspace
+    detachWarning.value = false
+  } catch (e) {
+    generateError.value = e.message || 'Failed to detach workspace'
+  } finally {
+    detachBusy.value = false
+  }
+}
 
 async function loadRepoTree() {
   if (!props.project?.id) return
@@ -621,6 +872,7 @@ async function startRun() {
           if (outputEl.value) outputEl.value.scrollTop = outputEl.value.scrollHeight
         })
       },
+      onStep: (data) => { if (data?.step) emit('run-step', data.step) },
       onDone: (payload) => {
         runStatus.value = payload
         isRunning.value = false

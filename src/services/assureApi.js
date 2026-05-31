@@ -345,12 +345,16 @@ class AssureAPI {
 
   // Subscribe to run output via SSE — returns EventSource (caller must call .close())
   // Auth: EventSource cannot send headers, so the JWT is passed as ?token=<jwt>
-  subscribeToWorkspaceRun(projectId, runId, { onLine, onDone, onError } = {}) {
+  subscribeToWorkspaceRun(projectId, runId, { onLine, onStep, onDone, onError } = {}) {
     const token = this.getAuthToken()
     const base = `${this.baseURL}/projects/${projectId}/workspace/run-test/${runId}/stream`
     const url = token ? `${base}?token=${encodeURIComponent(token)}` : base
     const es = new EventSource(url)
     es.onmessage = (e) => onLine?.(JSON.parse(e.data))
+    // Per-action step events emitted live by the bundled step reporter.
+    es.addEventListener('step_complete', (e) => {
+      try { onStep?.(JSON.parse(e.data)) } catch { /* ignore malformed */ }
+    })
     es.addEventListener('done', (e) => { onDone?.(JSON.parse(e.data)); es.close() })
     es.onerror = (e) => { onError?.(e); es.close() }
     return es
@@ -563,6 +567,42 @@ class AssureAPI {
     return this.request(`/projects/${encodeURIComponent(projectId)}/workspace/file/write`, {
       method: 'POST',
       body: JSON.stringify({ path, content }),
+    })
+  }
+
+  // ===== Native workspace generator =====
+  // Backed by apis/assure/api/workspace_generate_handlers.go. The response
+  // shape is the WorkspaceView (workspace + current_generator + is_stale +
+  // can_* capability flags). The frontend renders Repo View state from these
+  // flags so the rules live in one place on the server.
+
+  async getWorkspaceMeta(projectId) {
+    return this.request(`/projects/${encodeURIComponent(projectId)}/workspace`)
+  }
+
+  async generateWorkspace(projectId, opts = {}) {
+    const body = {
+      framework: opts.framework || 'playwright',
+      language: opts.language || 'typescript',
+      force: !!opts.force,
+    }
+    return this.request(`/projects/${encodeURIComponent(projectId)}/workspace/generate`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+  }
+
+  async regenerateWorkspace(projectId, opts = {}) {
+    return this.request(`/projects/${encodeURIComponent(projectId)}/workspace/regenerate`, {
+      method: 'POST',
+      body: JSON.stringify({ force: !!opts.force }),
+    })
+  }
+
+  async detachWorkspace(projectId) {
+    return this.request(`/projects/${encodeURIComponent(projectId)}/workspace/detach`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     })
   }
 }
