@@ -372,6 +372,9 @@ class AssureAPI {
     return this.request('/generate-test', {
       method: 'POST',
       body: JSON.stringify(data),
+      // AI generation is slow (model + optional login/capture). The default 12s
+      // is far too short — give it room, matching the backend's AI budget.
+      timeoutMs: 60000,
     })
   }
 
@@ -379,6 +382,8 @@ class AssureAPI {
     return this.request('/analyze-app', {
       method: 'POST',
       body: JSON.stringify({ url, project_id: projectId }),
+      // Synchronous phase-one does capture (+ optional login) + an AI call.
+      timeoutMs: 90000,
     })
   }
 
