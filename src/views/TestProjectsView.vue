@@ -1,5 +1,25 @@
 <template>
   <div class="space-y-6">
+    <!-- Assure sub-tabs: Web Testing vs Agent Testing -->
+    <div class="border-b border-slate-200 dark:border-slate-700">
+      <nav class="-mb-px flex gap-1">
+        <button
+          v-for="tab in assureTabs"
+          :key="tab.key"
+          type="button"
+          class="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors"
+          :class="activeTab === tab.key
+            ? 'border-purple-500 text-purple-600 dark:text-purple-400'
+            : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'"
+          @click="switchTab(tab.key)"
+        >
+          <component :is="tab.icon" class="h-4 w-4" />
+          {{ tab.label }}
+        </button>
+      </nav>
+    </div>
+
+    <template v-if="activeTab === 'projects'">
     <!-- Page Header -->
     <PageHeader
       title="Test Automation"
@@ -181,6 +201,38 @@
         </li>
       </ul>
     </Card>
+    </template>
+
+    <!-- Agent Testing tab: pick a project, test its agents -->
+    <template v-else>
+      <PageHeader
+        title="Agent Testing"
+        subtitle="Conversation tests for AI agents — tool checks, ground-truth state, safety gates"
+      >
+        <template #actions>
+          <select
+            v-if="projects.length"
+            v-model="agentProjectId"
+            class="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
+          >
+            <option value="" disabled>Select a project…</option>
+            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+        </template>
+      </PageHeader>
+
+      <EmptyState
+        v-if="!loading && !projects.length"
+        title="Create a project first"
+        description="Agent tests live inside a project. Create one under Web Testing, then come back here to register and test your agents."
+        :icon="FolderIcon"
+      />
+      <AgentQAPanel
+        v-else-if="agentProjectId"
+        :key="agentProjectId"
+        :project-id="agentProjectId"
+      />
+    </template>
 
     <!-- Create Project Modal -->
     <TransitionRoot as="template" :show="showCreateModal">
@@ -1940,6 +1992,7 @@ import {
   GlobeAltIcon,
   DocumentTextIcon,
   CommandLineIcon,
+  CpuChipIcon,
   SparklesIcon,
   ArrowTrendingUpIcon,
   TrashIcon,
@@ -1967,6 +2020,7 @@ import {
   InformationCircleIcon,
 } from '@heroicons/vue/24/outline'
 import { PageHeader, Card, Button, Badge, StatusBadge, SearchInput, EmptyState, LoadingSpinner } from '@/components/common'
+import AgentQAPanel from '@/components/AgentQAPanel.vue'
 import { assureApi } from '@/services/assureApi'
 import { usePermissions } from '@/composables/usePermissions'
 import { useRoute, useRouter } from 'vue-router'
@@ -1978,7 +2032,33 @@ const { canCreateTest, canDeleteTest, canUpdateTest, isAdmin } = usePermissions(
 const route = useRoute()
 const router = useRouter()
 
+// ── Assure sub-tabs: Web Testing vs Agent Testing (?tab=agents) ──
+const assureTabs = [
+  { key: 'projects', label: 'Web Testing', icon: CommandLineIcon },
+  { key: 'agents', label: 'Agent Testing', icon: CpuChipIcon },
+]
+const activeTab = ref(route.query.tab === 'agents' ? 'agents' : 'projects')
+const agentProjectId = ref(localStorage.getItem('agentqa_project') || '')
+
+function switchTab(key) {
+  activeTab.value = key
+  router.replace({ query: { ...route.query, tab: key === 'agents' ? 'agents' : undefined } })
+}
+
+watch(agentProjectId, (id) => {
+  if (id) localStorage.setItem('agentqa_project', id)
+})
+
 const projects = ref([])
+
+// Default the agent-testing project to a real one once projects load (the
+// remembered id may point at a deleted project).
+watch(projects, (list) => {
+  if (!list.length) return
+  if (!agentProjectId.value || !list.some((p) => p.id === agentProjectId.value)) {
+    agentProjectId.value = list[0].id
+  }
+})
 const loading = ref(true)
 const showCreateModal = ref(false)
 const showDeleteModal = ref(false)
