@@ -1046,6 +1046,9 @@
           </div>
         </div>
       </div>
+
+      <!-- Agent QA (hidden when the backend doesn't support it) -->
+      <AgentQAPanel :project-id="projectId" />
     </template>
 
     <!-- Create Suite Modal -->
@@ -1451,6 +1454,7 @@ import {
 import { PageHeader, Card, Button, Badge, StatusBadge, EmptyState, LoadingSpinner, ConfirmationModal } from '@/components/common'
 import StepEditor from '@/components/StepEditor.vue'
 import CodeWorkspace from '@/components/CodeWorkspace.vue'
+import AgentQAPanel from '@/components/AgentQAPanel.vue'
 import { assureApi } from '@/services/assureApi'
 import { usePermissions } from '@/composables/usePermissions'
 // Plan 03 Phase 2e — extension seam for enterprise overlays.

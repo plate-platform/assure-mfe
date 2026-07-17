@@ -610,6 +610,31 @@ class AssureAPI {
       body: JSON.stringify({}),
     })
   }
+
+  // === Agent QA (Increment 1) ===
+
+  async listQAAgents(projectId) {
+    return this.request(`/agent-qa/agents?project_id=${encodeURIComponent(projectId)}`)
+  }
+
+  async listAgentTestCases(projectId) {
+    return this.request(`/agent-qa/test-cases?project_id=${encodeURIComponent(projectId)}`)
+  }
+
+  async executeAgentTestCase(testCaseId) {
+    return this.request(`/agent-qa/test-cases/${encodeURIComponent(testCaseId)}/execute`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+  }
+
+  async listAgentRuns(projectId) {
+    return this.request(`/agent-qa/runs?project_id=${encodeURIComponent(projectId)}`)
+  }
+
+  async getAgentRun(runId) {
+    return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}`)
+  }
 }
 
 // Export singleton instance
