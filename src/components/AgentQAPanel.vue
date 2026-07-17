@@ -90,13 +90,39 @@
                 variant="secondary"
                 size="sm"
                 :loading="!!executing[tc.id]"
-                :disabled="!!executing[tc.id]"
+                :disabled="!!executing[tc.id] || !!executingSuite[tc.id]"
                 @click="execute(tc)"
               >
                 <PlayIcon v-if="!executing[tc.id]" class="h-3.5 w-3.5 mr-1" />
                 {{ executing[tc.id] ? 'Running…' : 'Run' }}
               </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                :loading="!!executingSuite[tc.id]"
+                :disabled="!!executing[tc.id] || !!executingSuite[tc.id]"
+                title="Run a 3-sample suite — agents are stochastic, distributions are trustworthy"
+                @click="executeSuite(tc)"
+              >
+                ×3
+              </Button>
             </div>
+          </div>
+        </div>
+
+        <!-- Suite runs (distributions) -->
+        <div v-if="groups.length" class="mt-6">
+          <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">
+            Suite runs — distributions &amp; baselines
+          </h3>
+          <div class="space-y-2">
+            <AgentGroupCard
+              v-for="group in groups"
+              :key="group.id"
+              :group="group"
+              :case-name="caseName(group.test_case_id)"
+              @refresh="refresh"
+            />
           </div>
         </div>
 
@@ -175,6 +201,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { Badge, Button, Card, EmptyState, StatusBadge } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
+import AgentGroupCard from './agentqa/AgentGroupCard.vue'
 import AgentRunDetail from './agentqa/AgentRunDetail.vue'
 import AgentTestCaseModal from './agentqa/AgentTestCaseModal.vue'
 import {
@@ -197,12 +224,14 @@ const highlightCaseId = ref('')
 
 const testCases = ref([])
 const runs = ref([])
+const groups = ref([])
 const agents = ref([])
 const environments = ref([])
 const caseNames = ref({})
 const agentNames = ref({})
 const expanded = reactive({})
 const executing = reactive({})
+const executingSuite = reactive({})
 const pollTimers = {}
 
 onMounted(refresh)
@@ -211,14 +240,16 @@ onBeforeUnmount(() => Object.values(pollTimers).forEach(clearInterval))
 async function refresh() {
   loading.value = true
   try {
-    const [cases, runList, agentList, envList] = await Promise.all([
+    const [cases, runList, groupList, agentList, envList] = await Promise.all([
       assureApi.listAgentTestCases(props.projectId),
       assureApi.listAgentRuns(props.projectId),
+      assureApi.listAgentRunGroups(props.projectId),
       assureApi.listQAAgents(props.projectId),
       assureApi.listAgentEnvironments(props.projectId),
     ])
     testCases.value = cases || []
     runs.value = runList || []
+    groups.value = groupList || []
     agents.value = agentList || []
     environments.value = envList || []
     caseNames.value = Object.fromEntries(testCases.value.map((tc) => [tc.id, tc.name]))
@@ -247,6 +278,35 @@ async function execute(tc) {
     console.error('Agent QA execute failed:', e)
     executing[tc.id] = false
   }
+}
+
+async function executeSuite(tc) {
+  executingSuite[tc.id] = true
+  try {
+    const res = await assureApi.executeAgentSuite(tc.id, 3)
+    pollGroup(res.group_id, tc.id)
+  } catch (e) {
+    console.error('Agent QA suite failed:', e)
+    executingSuite[tc.id] = false
+  }
+}
+
+function pollGroup(groupId, tcId) {
+  pollTimers[groupId] = setInterval(async () => {
+    try {
+      const group = await assureApi.getAgentRunGroup(groupId)
+      if (!['pending', 'running'].includes(group.status)) {
+        clearInterval(pollTimers[groupId])
+        delete pollTimers[groupId]
+        executingSuite[tcId] = false
+        await refresh()
+      }
+    } catch {
+      clearInterval(pollTimers[groupId])
+      delete pollTimers[groupId]
+      executingSuite[tcId] = false
+    }
+  }, 2000)
 }
 
 function pollRun(runId, tcId) {

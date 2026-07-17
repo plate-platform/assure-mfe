@@ -652,6 +652,32 @@ class AssureAPI {
     return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}`)
   }
 
+  async executeAgentSuite(testCaseId, samples = 3) {
+    return this.request(`/agent-qa/test-cases/${encodeURIComponent(testCaseId)}/execute-suite`, {
+      method: 'POST',
+      body: JSON.stringify({ samples }),
+    })
+  }
+
+  async listAgentRunGroups(projectId) {
+    return this.request(`/agent-qa/groups?project_id=${encodeURIComponent(projectId)}`)
+  }
+
+  async getAgentRunGroup(groupId) {
+    return this.request(`/agent-qa/groups/${encodeURIComponent(groupId)}`)
+  }
+
+  async markGroupBaseline(groupId, approvedBy) {
+    return this.request(`/agent-qa/groups/${encodeURIComponent(groupId)}/baseline`, {
+      method: 'POST',
+      body: JSON.stringify({ approved_by: approvedBy }),
+    })
+  }
+
+  async getGroupDrift(groupId) {
+    return this.request(`/agent-qa/groups/${encodeURIComponent(groupId)}/drift`)
+  }
+
   async listAgentRunReviews(runId) {
     return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}/reviews`)
   }
