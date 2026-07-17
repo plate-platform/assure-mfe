@@ -5,7 +5,7 @@
     and run history with chat-style run details. Hidden entirely when the
     backend doesn't support agent QA (non-Postgres → 503).
   -->
-  <Card v-if="available" :padding="false" class="mt-6">
+  <Card :padding="false">
     <template #header>
       <div class="flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
@@ -20,10 +20,10 @@
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <Button variant="ghost" size="sm" :disabled="loading" @click="refresh">
+          <Button variant="ghost" size="sm" :disabled="loading || !available" @click="refresh">
             <ArrowPathIcon class="h-4 w-4" :class="loading ? 'animate-spin' : ''" />
           </Button>
-          <Button variant="purple" size="sm" @click="showCreate = true">
+          <Button variant="purple" size="sm" :disabled="!available" @click="showCreate = true">
             <PlusIcon class="h-4 w-4 mr-1" /> New Agent Test
           </Button>
         </div>
@@ -31,8 +31,16 @@
     </template>
 
     <div class="p-5">
+      <!-- Backend without agent QA support (non-Postgres) -->
+      <EmptyState
+        v-if="!available"
+        title="Agent Testing isn't available on this deployment"
+        description="Agent QA requires Assure's Postgres storage backend. Configure database.postgres_dsn and restart the service to enable it."
+        :icon="CircleStackIcon"
+      />
+
       <!-- First-load skeleton -->
-      <div v-if="loading && !loaded" class="space-y-3 animate-pulse">
+      <div v-else-if="loading && !loaded" class="space-y-3 animate-pulse">
         <div v-for="i in 3" :key="i" class="h-14 rounded-xl bg-slate-100 dark:bg-slate-700/50"></div>
       </div>
 
@@ -196,6 +204,7 @@ import {
   ChatBubbleLeftRightIcon,
   ChatBubbleOvalLeftIcon,
   ChevronDownIcon,
+  CircleStackIcon,
   PlayIcon,
   PlusIcon,
 } from '@heroicons/vue/24/outline'

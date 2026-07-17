@@ -98,6 +98,7 @@
               </Button>
 
               <Button
+                v-if="activeTab === 'tests'"
                 :variant="showRepoView ? 'primary' : 'secondary'"
                 :class="showRepoView ? '!bg-white !text-purple-700 hover:!bg-purple-50 border-0' : '!bg-white/20 !text-white hover:!bg-white/30 border-0'"
                 @click="showRepoView = !showRepoView"
@@ -169,6 +170,26 @@
         </div>
       </Card>
 
+      <!-- Sub-tabs: Web Tests (browser/UI test automation) vs Agent Testing -->
+      <div class="border-b border-slate-200 dark:border-slate-700">
+        <nav class="-mb-px flex gap-1">
+          <button
+            v-for="tab in projectTabs"
+            :key="tab.key"
+            type="button"
+            class="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors"
+            :class="activeTab === tab.key
+              ? 'border-purple-500 text-purple-600 dark:text-purple-400'
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'"
+            @click="switchTab(tab.key)"
+          >
+            <component :is="tab.icon" class="h-4 w-4" />
+            {{ tab.label }}
+          </button>
+        </nav>
+      </div>
+
+      <template v-if="activeTab === 'tests'">
       <!-- AI Suggested Test Scenarios — enterprise feature. The overlay
            (assure-enterprise-mfe → SuggestedTests.vue) fills this slot and
            owns presentation; OSS keeps the suggestion data + accept/dismiss
@@ -1047,8 +1068,10 @@
         </div>
       </div>
 
-      <!-- Agent QA (hidden when the backend doesn't support it) -->
-      <AgentQAPanel :project-id="projectId" />
+      </template>
+
+      <!-- Agent Testing tab (panel hides itself when the backend doesn't support it) -->
+      <AgentQAPanel v-else :project-id="projectId" />
     </template>
 
     <!-- Create Suite Modal -->
@@ -1412,7 +1435,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue'
 import {
   ArrowLeftIcon,
@@ -1433,6 +1456,7 @@ import {
   ChevronDownIcon,
   GlobeAltIcon,
   CommandLineIcon,
+  CpuChipIcon,
   CodeBracketIcon,
   CodeBracketSquareIcon,
   ArrowTopRightOnSquareIcon,
@@ -1465,6 +1489,19 @@ import { INLINE_ENTERPRISE_UI } from '@/config/featureFlags'
 const { canCreateTest, canUpdateTest, canDeleteTest, canTriggerTestRun, isEditor } = usePermissions()
 
 const route = useRoute()
+const router = useRouter()
+
+// ── Sub-tabs: Web Tests vs Agent Testing (deep-linkable via ?tab=agents) ──
+const projectTabs = [
+  { key: 'tests', label: 'Web Tests', icon: CommandLineIcon },
+  { key: 'agents', label: 'Agent Testing', icon: CpuChipIcon },
+]
+const activeTab = ref(route.query.tab === 'agents' ? 'agents' : 'tests')
+
+function switchTab(key) {
+  activeTab.value = key
+  router.replace({ query: { ...route.query, tab: key === 'agents' ? 'agents' : undefined } })
+}
 const projectId = ref(route.params.id)
 
 // Data
