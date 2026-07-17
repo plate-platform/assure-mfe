@@ -15,6 +15,7 @@
         >
           <component :is="tab.icon" class="h-4 w-4" />
           {{ tab.label }}
+          <SparklesIcon v-if="tab.sparkle" class="h-3.5 w-3.5 text-amber-400" />
         </button>
       </nav>
     </div>
@@ -2032,17 +2033,18 @@ const { canCreateTest, canDeleteTest, canUpdateTest, isAdmin } = usePermissions(
 const route = useRoute()
 const router = useRouter()
 
-// ── Assure sub-tabs: Web Testing vs Agent Testing (?tab=agents) ──
+// ── Assure sub-tabs. Agent Testing is the default landing tab; Web
+// Testing deep-links as ?tab=web (legacy ?tab=agents still lands on agents).
 const assureTabs = [
+  { key: 'agents', label: 'Agent Testing', icon: CpuChipIcon, sparkle: true },
   { key: 'projects', label: 'Web Testing', icon: CommandLineIcon },
-  { key: 'agents', label: 'Agent Testing', icon: CpuChipIcon },
 ]
-const activeTab = ref(route.query.tab === 'agents' ? 'agents' : 'projects')
+const activeTab = ref(route.query.tab === 'web' ? 'projects' : 'agents')
 const agentProjectId = ref(localStorage.getItem('agentqa_project') || '')
 
 function switchTab(key) {
   activeTab.value = key
-  router.replace({ query: { ...route.query, tab: key === 'agents' ? 'agents' : undefined } })
+  router.replace({ query: { ...route.query, tab: key === 'projects' ? 'web' : undefined } })
 }
 
 watch(agentProjectId, (id) => {

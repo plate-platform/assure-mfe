@@ -185,6 +185,7 @@
           >
             <component :is="tab.icon" class="h-4 w-4" />
             {{ tab.label }}
+            <SparklesIcon v-if="tab.sparkle" class="h-3.5 w-3.5 text-amber-400" />
           </button>
         </nav>
       </div>
@@ -1494,7 +1495,7 @@ const router = useRouter()
 // ── Sub-tabs: Web Tests vs Agent Testing (deep-linkable via ?tab=agents) ──
 const projectTabs = [
   { key: 'tests', label: 'Web Tests', icon: CommandLineIcon },
-  { key: 'agents', label: 'Agent Testing', icon: CpuChipIcon },
+  { key: 'agents', label: 'Agent Testing', icon: CpuChipIcon, sparkle: true },
 ]
 const activeTab = ref(route.query.tab === 'agents' ? 'agents' : 'tests')
 
