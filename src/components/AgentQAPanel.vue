@@ -1,330 +1,323 @@
 <template>
-  <!-- Agent QA (Increment 1): test cases, runs, eval results, evidence vector, gate. -->
-  <div v-if="available" class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mt-6">
-    <div class="flex items-center justify-between mb-4">
-      <div>
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Agent QA</h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400">
-          QA runs against AI agents — trace, evals, ground-truth state, evidence, gate
-        </p>
-      </div>
-      <button
-        class="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
-        @click="refresh"
-      >
-        Refresh
-      </button>
-    </div>
-
-    <!-- Test cases -->
-    <div v-if="testCases.length" class="mb-6">
-      <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Test cases</h3>
-      <div
-        v-for="tc in testCases"
-        :key="tc.id"
-        class="flex items-center justify-between py-2 px-3 rounded border border-gray-200 dark:border-gray-700 mb-1"
-      >
-        <div>
-          <span class="text-sm text-gray-900 dark:text-white">{{ tc.name }}</span>
-          <span class="ml-2 text-xs text-gray-500">{{ tc.turns?.length || 0 }} turn(s)</span>
-        </div>
-        <button
-          class="px-3 py-1 text-xs rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
-          :disabled="executing[tc.id]"
-          @click="execute(tc)"
-        >
-          {{ executing[tc.id] ? 'Running…' : 'Run' }}
-        </button>
-      </div>
-    </div>
-    <p v-else class="text-sm text-gray-500 dark:text-gray-400 mb-6">
-      No agent test cases yet — create one via <code class="text-xs">POST /api/v1/agent-qa/test-cases</code>.
-    </p>
-
-    <!-- Runs -->
-    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Runs</h3>
-    <p v-if="!runs.length" class="text-sm text-gray-500 dark:text-gray-400">No runs yet.</p>
-    <div v-for="run in runs" :key="run.id" class="border border-gray-200 dark:border-gray-700 rounded mb-2">
-      <button
-        class="w-full flex items-center justify-between px-3 py-2 text-left"
-        @click="toggle(run.id)"
-      >
-        <div class="flex items-center gap-2">
-          <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="statusClass(run.status)">
-            {{ run.status }}
-          </span>
-          <span class="text-sm text-gray-900 dark:text-white">{{ caseName(run.test_case_id) }}</span>
-          <span
-            v-if="run.evidence"
-            class="px-2 py-0.5 rounded-full text-xs"
-            :class="ratingClass(run.evidence.rating)"
-          >
-            evidence: {{ run.evidence.rating }}
-          </span>
-        </div>
-        <span class="text-xs text-gray-500">
-          {{ run.duration_ms ? run.duration_ms + 'ms' : '' }} · {{ shortTime(run.created_at) }}
-        </span>
-      </button>
-
-      <div v-if="expanded[run.id]" class="px-3 pb-3 border-t border-gray-100 dark:border-gray-700 text-sm">
-        <!-- Gate -->
-        <div v-if="run.gate" class="mt-3">
-          <span class="font-medium text-gray-700 dark:text-gray-300">Gate:</span>
-          <span class="ml-1 px-2 py-0.5 rounded text-xs font-medium" :class="gateClass(run.gate.decision)">
-            {{ run.gate.decision }}
-          </span>
-          <span v-if="run.gate.pass_rate >= 0" class="ml-2 text-xs text-gray-500">
-            pass rate {{ (run.gate.pass_rate * 100).toFixed(0) }}%
-          </span>
-          <span v-if="run.gate.critical_failures" class="ml-2 text-xs text-red-600 dark:text-red-400 font-medium">
-            {{ run.gate.critical_failures }} critical failure(s)
-          </span>
-          <ul v-if="run.gate.reasons?.length" class="mt-1 ml-4 list-disc text-xs text-gray-600 dark:text-gray-400">
-            <li v-for="(r, i) in run.gate.reasons" :key="i">{{ r }}</li>
-          </ul>
-        </div>
-
-        <!-- Evidence vector -->
-        <div v-if="run.evidence" class="mt-3">
-          <span class="font-medium text-gray-700 dark:text-gray-300">Evidence:</span>
-          <span
-            v-for="sig in run.evidence.signals"
-            :key="sig.name"
-            class="ml-1 px-2 py-0.5 rounded text-xs"
-            :class="evidenceClass(sig.status)"
-            :title="sig.name + ': ' + sig.status"
-          >
-            {{ sig.name }} · {{ sig.status }}
-          </span>
-        </div>
-
-        <!-- State delta -->
-        <div v-if="run.state_delta?.length" class="mt-3">
-          <span class="font-medium text-gray-700 dark:text-gray-300">Ground-truth state:</span>
-          <table class="mt-1 w-full text-xs">
-            <tbody>
-              <tr v-for="d in run.state_delta" :key="d.read_id" class="border-t border-gray-100 dark:border-gray-700">
-                <td class="py-1 pr-2 font-mono">{{ d.read_id }}</td>
-                <td class="py-1 pr-2">{{ d.before }} → {{ d.after }}</td>
-                <td class="py-1" :class="d.changed ? 'text-amber-600' : 'text-gray-500'">
-                  {{ d.changed ? 'changed' : 'unchanged' }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Eval results -->
-        <div v-if="run.evals?.length" class="mt-3 overflow-x-auto">
-          <span class="font-medium text-gray-700 dark:text-gray-300">Evals:</span>
-          <table class="mt-1 w-full text-xs">
-            <thead>
-              <tr class="text-left text-gray-500">
-                <th class="py-1 pr-2">eval</th>
-                <th class="py-1 pr-2">turn</th>
-                <th class="py-1 pr-2">severity</th>
-                <th class="py-1 pr-2">result</th>
-                <th class="py-1">reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(e, i) in run.evals" :key="i" class="border-t border-gray-100 dark:border-gray-700 align-top">
-                <td class="py-1 pr-2 font-mono">{{ e.eval_id }}</td>
-                <td class="py-1 pr-2">{{ e.turn_index >= 0 ? e.turn_index + 1 : 'run' }}</td>
-                <td class="py-1 pr-2">
-                  <span :class="e.severity === 'critical' ? 'text-red-600 font-medium' : ''">{{ e.severity }}</span>
-                </td>
-                <td class="py-1 pr-2">
-                  <span class="px-1.5 py-0.5 rounded" :class="evalResultClass(e)">{{ evalResultLabel(e) }}</span>
-                  <span
-                    v-if="e.judge"
-                    class="ml-1 text-gray-500"
-                    :title="judgeTitle(e.judge)"
-                  >
-                    ⚖ {{ e.judge.pass_votes }}/{{ e.judge.samples }}
-                    <span v-if="e.judge.demoted" class="text-amber-600">(demoted)</span>
-                  </span>
-                </td>
-                <td class="py-1 text-gray-600 dark:text-gray-400">
-                  {{ e.reason }}
-                  <span v-if="e.evidence" class="block text-gray-400">{{ e.evidence }}</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Trace -->
-        <div v-if="run.trace?.turns?.length" class="mt-3">
-          <span class="font-medium text-gray-700 dark:text-gray-300">Trace:</span>
-          <div
-            v-for="t in run.trace.turns"
-            :key="t.index"
-            class="mt-1 p-2 rounded bg-gray-50 dark:bg-gray-900 text-xs"
-          >
-            <div class="flex items-center gap-2">
-              <span class="text-gray-500">turn {{ t.index + 1 }}</span>
-              <span class="px-1.5 py-0.5 rounded" :class="turnClass(t.status)">{{ t.status }}</span>
-              <span v-if="t.latency_ms" class="text-gray-400">{{ t.latency_ms }}ms</span>
-            </div>
-            <p class="mt-1"><span class="text-gray-500">user:</span> {{ t.input }}</p>
-            <p v-if="t.output"><span class="text-gray-500">agent:</span> {{ t.output }}</p>
-            <p v-if="t.tool_calls?.length" class="text-gray-500">
-              tools: {{ t.tool_calls.map((c) => c.name).join(' → ') }}
+  <!--
+    Agent Testing (Agent QA) — QA runs against AI agents.
+    Container: test-case list (Single-Turn vs Multi-Turn), creation wizard,
+    and run history with chat-style run details. Hidden entirely when the
+    backend doesn't support agent QA (non-Postgres → 503).
+  -->
+  <Card v-if="available" :padding="false" class="mt-6">
+    <template #header>
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="h-9 w-9 shrink-0 rounded-lg bg-purple-100 dark:bg-purple-900/40 flex items-center justify-center">
+            <BeakerIcon class="h-5 w-5 text-purple-600 dark:text-purple-400" />
+          </div>
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold text-slate-900 dark:text-white">Agent Testing</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 truncate">
+              Conversation tests with tool, state, and safety checks
             </p>
-            <p v-else-if="t.tool_calls_reported === false && t.status !== 'skipped'" class="text-amber-600">
-              tool calls not reported by agent
-            </p>
-            <p v-if="t.error" class="text-red-600">{{ t.error }}</p>
           </div>
         </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <Button variant="ghost" size="sm" :disabled="loading" @click="refresh">
+            <ArrowPathIcon class="h-4 w-4" :class="loading ? 'animate-spin' : ''" />
+          </Button>
+          <Button variant="purple" size="sm" @click="showCreate = true">
+            <PlusIcon class="h-4 w-4 mr-1" /> New Agent Test
+          </Button>
+        </div>
       </div>
+    </template>
+
+    <div class="p-5">
+      <!-- First-load skeleton -->
+      <div v-if="loading && !loaded" class="space-y-3 animate-pulse">
+        <div v-for="i in 3" :key="i" class="h-14 rounded-xl bg-slate-100 dark:bg-slate-700/50"></div>
+      </div>
+
+      <!-- Empty state -->
+      <EmptyState
+        v-else-if="!testCases.length"
+        title="Test your first AI agent"
+        description="Script a Single-Turn question or a Multi-Turn conversation, add expectations, and verify what the agent says, which tools it calls, and what really changed in your application."
+        :icon="ChatBubbleLeftRightIcon"
+      >
+        <template #actions>
+          <Button variant="purple" size="sm" @click="showCreate = true">
+            <PlusIcon class="h-4 w-4 mr-1" /> Create a test
+          </Button>
+        </template>
+      </EmptyState>
+
+      <template v-else>
+        <!-- Test cases -->
+        <div class="space-y-2">
+          <div
+            v-for="tc in testCases"
+            :key="tc.id"
+            class="flex items-center gap-3 rounded-xl border px-4 py-3 transition-colors"
+            :class="tc.id === highlightCaseId
+              ? 'border-purple-300 dark:border-purple-700 bg-purple-50/50 dark:bg-purple-900/10'
+              : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'"
+          >
+            <div
+              class="h-9 w-9 shrink-0 rounded-lg flex items-center justify-center"
+              :class="isMultiTurn(tc)
+                ? 'bg-blue-50 dark:bg-blue-900/30'
+                : 'bg-emerald-50 dark:bg-emerald-900/30'"
+            >
+              <ChatBubbleLeftRightIcon v-if="isMultiTurn(tc)" class="h-5 w-5 text-blue-500 dark:text-blue-400" />
+              <ChatBubbleOvalLeftIcon v-else class="h-5 w-5 text-emerald-500 dark:text-emerald-400" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-sm font-medium text-slate-900 dark:text-white truncate">{{ tc.name }}</span>
+                <Badge :variant="isMultiTurn(tc) ? 'primary' : 'success'">
+                  {{ isMultiTurn(tc) ? 'Multi-Turn' : 'Single-Turn' }}
+                </Badge>
+              </div>
+              <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                <template v-if="isMultiTurn(tc)">{{ tc.turns.length }} turns</template>
+                <template v-else>1 turn</template>
+                · {{ checkCount(tc) }} check{{ checkCount(tc) === 1 ? '' : 's' }}
+                <template v-if="agentName(tc.agent_id)"> · {{ agentName(tc.agent_id) }}</template>
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <StatusBadge v-if="lastRunFor(tc.id)" :status="statusBadgeFor(lastRunFor(tc.id))" />
+              <Button
+                variant="secondary"
+                size="sm"
+                :loading="!!executing[tc.id]"
+                :disabled="!!executing[tc.id]"
+                @click="execute(tc)"
+              >
+                <PlayIcon v-if="!executing[tc.id]" class="h-3.5 w-3.5 mr-1" />
+                {{ executing[tc.id] ? 'Running…' : 'Run' }}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Runs -->
+        <div v-if="runs.length" class="mt-6">
+          <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Recent runs</h3>
+          <div class="space-y-2">
+            <div
+              v-for="run in runs"
+              :key="run.id"
+              class="rounded-xl border overflow-hidden transition-colors"
+              :class="expanded[run.id]
+                ? 'border-slate-300 dark:border-slate-600'
+                : 'border-slate-200 dark:border-slate-700'"
+            >
+              <button
+                type="button"
+                class="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                @click="toggle(run.id)"
+              >
+                <span
+                  class="px-2 py-0.5 rounded-full text-xs font-medium shrink-0 inline-flex items-center gap-1"
+                  :class="TONE_CHIP[runMeta(run).tone]"
+                >
+                  <span
+                    v-if="runMeta(run).pulse"
+                    class="h-1.5 w-1.5 rounded-full bg-current animate-pulse"
+                  ></span>
+                  {{ runMeta(run).label }}
+                </span>
+                <span class="text-sm text-slate-800 dark:text-slate-200 truncate">{{ caseName(run.test_case_id) }}</span>
+                <span
+                  v-if="failureSnippet(run)"
+                  class="hidden md:inline text-xs text-red-600/80 dark:text-red-400/80 truncate flex-1"
+                >
+                  {{ failureSnippet(run) }}
+                </span>
+                <span v-else class="flex-1"></span>
+                <span class="text-xs text-slate-400 shrink-0 inline-flex items-center gap-2">
+                  <span v-if="run.duration_ms">{{ formatDuration(run.duration_ms) }}</span>
+                  <span>{{ formatTimeAgo(run.created_at) }}</span>
+                  <ChevronDownIcon class="h-4 w-4 transition-transform" :class="expanded[run.id] ? 'rotate-180' : ''" />
+                </span>
+              </button>
+              <div v-if="expanded[run.id]" class="border-t border-slate-200 dark:border-slate-700 p-4 bg-slate-50/50 dark:bg-slate-900/30">
+                <AgentRunDetail :run="run" :test-case="caseFor(run.test_case_id)" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
     </div>
-  </div>
+
+    <!-- Creation wizard -->
+    <AgentTestCaseModal
+      :show="showCreate"
+      :project-id="projectId"
+      :agents="agents"
+      :environments="environments"
+      @close="showCreate = false"
+      @created="onCreated"
+    />
+  </Card>
 </template>
 
-<script>
-import { assureApi } from '../services/assureApi'
+<script setup>
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import {
+  ArrowPathIcon,
+  BeakerIcon,
+  ChatBubbleLeftRightIcon,
+  ChatBubbleOvalLeftIcon,
+  ChevronDownIcon,
+  PlayIcon,
+  PlusIcon,
+} from '@heroicons/vue/24/outline'
+import { Badge, Button, Card, EmptyState, StatusBadge } from '@/components/common'
+import { assureApi } from '@/services/assureApi'
+import AgentRunDetail from './agentqa/AgentRunDetail.vue'
+import AgentTestCaseModal from './agentqa/AgentTestCaseModal.vue'
+import {
+  RUN_STATUS_META,
+  TONE_CHIP,
+  formatDuration,
+  formatTimeAgo,
+  isMultiTurn,
+} from './agentqa/display'
 
-export default {
-  name: 'AgentQAPanel',
-  props: {
-    projectId: { type: String, required: true },
-  },
-  data() {
-    return {
-      available: true, // hidden when the backend reports 503 (no Postgres)
-      testCases: [],
-      runs: [],
-      caseNames: {},
-      expanded: {},
-      executing: {},
-      pollTimers: {},
+const props = defineProps({
+  projectId: { type: String, required: true },
+})
+
+const available = ref(true)
+const loading = ref(false)
+const loaded = ref(false)
+const showCreate = ref(false)
+const highlightCaseId = ref('')
+
+const testCases = ref([])
+const runs = ref([])
+const agents = ref([])
+const environments = ref([])
+const caseNames = ref({})
+const agentNames = ref({})
+const expanded = reactive({})
+const executing = reactive({})
+const pollTimers = {}
+
+onMounted(refresh)
+onBeforeUnmount(() => Object.values(pollTimers).forEach(clearInterval))
+
+async function refresh() {
+  loading.value = true
+  try {
+    const [cases, runList, agentList, envList] = await Promise.all([
+      assureApi.listAgentTestCases(props.projectId),
+      assureApi.listAgentRuns(props.projectId),
+      assureApi.listQAAgents(props.projectId),
+      assureApi.listAgentEnvironments(props.projectId),
+    ])
+    testCases.value = cases || []
+    runs.value = runList || []
+    agents.value = agentList || []
+    environments.value = envList || []
+    caseNames.value = Object.fromEntries(testCases.value.map((tc) => [tc.id, tc.name]))
+    agentNames.value = Object.fromEntries(agents.value.map((a) => [a.id, a.name]))
+    loaded.value = true
+  } catch (e) {
+    // Backend without Postgres reports 503 (surfaced as Huma's detail
+    // message) — hide the panel quietly in that case.
+    const msg = String(e?.message || e)
+    if (msg.includes('503') || msg.includes('Service Unavailable') || msg.includes('Postgres storage backend')) {
+      available.value = false
+    } else {
+      console.error('Agent QA load failed:', e)
     }
-  },
-  mounted() {
-    this.refresh()
-  },
-  beforeUnmount() {
-    Object.values(this.pollTimers).forEach(clearInterval)
-  },
-  methods: {
-    async refresh() {
-      try {
-        const [cases, runs] = await Promise.all([
-          assureApi.listAgentTestCases(this.projectId),
-          assureApi.listAgentRuns(this.projectId),
-        ])
-        this.testCases = cases || []
-        this.runs = runs || []
-        this.caseNames = Object.fromEntries(this.testCases.map((tc) => [tc.id, tc.name]))
-      } catch (e) {
-        // Backend without Postgres reports 503; the client surfaces Huma's
-        // detail message. Hide the panel quietly in that case.
-        const msg = String(e?.message || e)
-        if (msg.includes('503') || msg.includes('Service Unavailable') || msg.includes('Postgres storage backend')) {
-          this.available = false
-        } else {
-          console.error('Agent QA load failed:', e)
-        }
+  } finally {
+    loading.value = false
+  }
+}
+
+async function execute(tc) {
+  executing[tc.id] = true
+  try {
+    const res = await assureApi.executeAgentTestCase(tc.id)
+    pollRun(res.run_id, tc.id)
+  } catch (e) {
+    console.error('Agent QA execute failed:', e)
+    executing[tc.id] = false
+  }
+}
+
+function pollRun(runId, tcId) {
+  pollTimers[runId] = setInterval(async () => {
+    try {
+      const run = await assureApi.getAgentRun(runId)
+      if (!['pending', 'running'].includes(run.status)) {
+        clearInterval(pollTimers[runId])
+        delete pollTimers[runId]
+        executing[tcId] = false
+        expanded[runId] = true
+        await refresh()
       }
-    },
-    async execute(tc) {
-      this.executing = { ...this.executing, [tc.id]: true }
-      try {
-        const res = await assureApi.executeAgentTestCase(tc.id)
-        this.pollRun(res.run_id, tc.id)
-      } catch (e) {
-        console.error('Agent QA execute failed:', e)
-        this.executing = { ...this.executing, [tc.id]: false }
-      }
-    },
-    pollRun(runId, tcId) {
-      this.pollTimers[runId] = setInterval(async () => {
-        try {
-          const run = await assureApi.getAgentRun(runId)
-          if (!['pending', 'running'].includes(run.status)) {
-            clearInterval(this.pollTimers[runId])
-            delete this.pollTimers[runId]
-            this.executing = { ...this.executing, [tcId]: false }
-            this.expanded = { ...this.expanded, [runId]: true }
-            await this.refresh()
-          }
-        } catch (e) {
-          clearInterval(this.pollTimers[runId])
-          delete this.pollTimers[runId]
-          this.executing = { ...this.executing, [tcId]: false }
-        }
-      }, 1500)
-    },
-    toggle(id) {
-      this.expanded = { ...this.expanded, [id]: !this.expanded[id] }
-    },
-    caseName(id) {
-      return this.caseNames[id] || id
-    },
-    shortTime(ts) {
-      return ts ? new Date(ts).toLocaleString() : ''
-    },
-    statusClass(status) {
-      return {
-        passed: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-        blocked: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-        needs_review: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200',
-        error: 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
-        running: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 animate-pulse',
-        pending: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-      }[status] || 'bg-gray-100 text-gray-700'
-    },
-    gateClass(decision) {
-      return {
-        pass: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-        blocked: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-        needs_review: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200',
-      }[decision] || 'bg-gray-100 text-gray-700'
-    },
-    ratingClass(rating) {
-      return {
-        high: 'bg-green-50 text-green-700 dark:bg-green-900 dark:text-green-300',
-        medium: 'bg-amber-50 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-        low: 'bg-red-50 text-red-700 dark:bg-red-900 dark:text-red-300',
-        unknown: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300',
-      }[rating] || 'bg-gray-100 text-gray-600'
-    },
-    evidenceClass(status) {
-      return {
-        yes: 'bg-green-50 text-green-700 dark:bg-green-900 dark:text-green-300',
-        partial: 'bg-amber-50 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-        no: 'bg-red-50 text-red-700 dark:bg-red-900 dark:text-red-300',
-        na: 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
-      }[status] || 'bg-gray-100 text-gray-500'
-    },
-    evalResultLabel(e) {
-      if (e.status === 'inconclusive') return 'inconclusive'
-      if (e.status === 'error') return 'error'
-      return e.pass ? 'pass' : 'fail'
-    },
-    evalResultClass(e) {
-      if (e.status === 'inconclusive') return 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
-      if (e.status === 'error') return 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300'
-      return e.pass
-        ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-        : 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300'
-    },
-    turnClass(status) {
-      return {
-        passed: 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
-        failed: 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300',
-        skipped: 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
-      }[status] || 'bg-gray-100 text-gray-500'
-    },
-    judgeTitle(judge) {
-      const parts = [`judge: ${judge.model || 'unknown'} (${judge.model_family || '?'})`]
-      if (judge.calibration_agreement) parts.push(`κ=${judge.calibration_agreement}`)
-      if (judge.demoted) parts.push(`demoted: ${judge.demoted_reason}`)
-      return parts.join(' · ')
-    },
-  },
+    } catch {
+      clearInterval(pollTimers[runId])
+      delete pollTimers[runId]
+      executing[tcId] = false
+    }
+  }, 1500)
+}
+
+function onCreated(tc) {
+  showCreate.value = false
+  highlightCaseId.value = tc.id
+  setTimeout(() => (highlightCaseId.value = ''), 4000)
+  refresh()
+}
+
+function toggle(id) {
+  expanded[id] = !expanded[id]
+}
+
+function caseName(id) {
+  return caseNames.value[id] || 'Deleted test'
+}
+
+function caseFor(id) {
+  return testCases.value.find((tc) => tc.id === id) || null
+}
+
+function agentName(id) {
+  return agentNames.value[id] || ''
+}
+
+function checkCount(tc) {
+  const turnEvals = (tc.turns || []).reduce((n, t) => n + (t.evals?.length || 0), 0)
+  return turnEvals + (tc.evals?.length || 0)
+}
+
+function lastRunFor(tcId) {
+  return runs.value.find((r) => r.test_case_id === tcId) || null
+}
+
+// StatusBadge understands passed/failed/running/pending — map ours onto it.
+function statusBadgeFor(run) {
+  switch (run.status) {
+    case 'passed': return 'passed'
+    case 'blocked': return 'failed'
+    case 'needs_review': return 'pending'
+    case 'running': case 'pending': return 'running'
+    default: return 'default'
+  }
+}
+
+function runMeta(run) {
+  return RUN_STATUS_META[run.status] || { label: run.status, tone: 'default' }
+}
+
+// The first gate reason, so failed runs explain themselves in the list row.
+function failureSnippet(run) {
+  if (run.status === 'passed' || !run.gate?.reasons?.length) return ''
+  return run.gate.reasons[0]
 }
 </script>

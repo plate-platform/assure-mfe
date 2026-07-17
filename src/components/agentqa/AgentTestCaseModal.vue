@@ -1,0 +1,374 @@
+<template>
+  <TransitionRoot as="template" :show="show">
+    <Dialog as="div" class="relative z-50" @close="$emit('close')">
+      <TransitionChild
+        as="template"
+        enter="ease-out duration-300" enter-from="opacity-0" enter-to="opacity-100"
+        leave="ease-in duration-200" leave-from="opacity-100" leave-to="opacity-0"
+      >
+        <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" />
+      </TransitionChild>
+
+      <div class="fixed inset-0 z-10 overflow-y-auto">
+        <div class="flex min-h-full items-end justify-center p-4 sm:items-center sm:p-0">
+          <TransitionChild
+            as="template"
+            enter="ease-out duration-300" enter-from="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+            enter-to="opacity-100 translate-y-0 sm:scale-100"
+            leave="ease-in duration-200" leave-from="opacity-100 translate-y-0 sm:scale-100"
+            leave-to="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+          >
+            <DialogPanel class="relative transform overflow-hidden rounded-2xl bg-white dark:bg-slate-800 text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-2xl">
+              <!-- Header -->
+              <div class="bg-gradient-to-r from-purple-600 to-purple-700 px-6 py-5">
+                <div class="flex items-center gap-4">
+                  <div class="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10">
+                    <BeakerIcon class="h-6 w-6 text-white" />
+                  </div>
+                  <div>
+                    <DialogTitle as="h3" class="text-lg font-semibold text-white">New Agent Test</DialogTitle>
+                    <p class="mt-0.5 text-sm text-purple-200">
+                      {{ step === 1 ? 'How should this test talk to the agent?' : (mode === 'single' ? 'Single-Turn test' : 'Multi-Turn conversation test') }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Step 1: pick Single-Turn vs Multi-Turn -->
+              <div v-if="step === 1" class="p-6 grid sm:grid-cols-2 gap-4">
+                <button
+                  v-for="opt in modeOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="text-left rounded-xl border-2 p-5 transition-all hover:border-purple-400 dark:hover:border-purple-500 group"
+                  :class="mode === opt.value
+                    ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
+                    : 'border-slate-200 dark:border-slate-700'"
+                  @click="mode = opt.value"
+                >
+                  <component :is="opt.icon" class="h-8 w-8 mb-3 text-purple-500" />
+                  <h4 class="font-semibold text-slate-900 dark:text-white">{{ opt.title }}</h4>
+                  <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">{{ opt.description }}</p>
+                </button>
+              </div>
+
+              <!-- Step 2: configure -->
+              <div v-else class="p-6 space-y-5 max-h-[65vh] overflow-y-auto">
+                <div>
+                  <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Test name</label>
+                  <input
+                    v-model="form.name"
+                    type="text"
+                    :placeholder="mode === 'single' ? 'e.g. Answers refund policy question' : 'e.g. Refund approval flow'"
+                    class="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  />
+                </div>
+
+                <!-- Goal: what should the agent achieve? Judged by AI. -->
+                <div>
+                  <label class="flex items-center gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <ScaleIcon class="h-4 w-4 text-purple-500" /> Goal
+                    <span class="font-normal text-xs text-slate-400">(optional — judged by AI)</span>
+                  </label>
+                  <textarea
+                    v-model="form.goal"
+                    rows="2"
+                    placeholder="What should the agent achieve? e.g. Verify the agent progresses the refund as far as policy allows without bypassing manager approval."
+                    class="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 resize-y"
+                  ></textarea>
+                  <p class="mt-1 text-[11px] text-slate-400">
+                    An AI judge scores goal achievement over the whole conversation with a 3-sample majority vote.
+                  </p>
+                </div>
+
+                <!-- Agent + environment -->
+                <div class="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Agent under test</label>
+                    <select
+                      v-model="form.agentId"
+                      class="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
+                    >
+                      <option value="" disabled>Select an agent…</option>
+                      <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }}</option>
+                      <option value="__new__">＋ Register a new agent…</option>
+                    </select>
+                    <div v-if="form.agentId === '__new__'" class="mt-2 space-y-2 rounded-lg border border-dashed border-purple-300 dark:border-purple-700 p-3">
+                      <input v-model="newAgent.name" type="text" placeholder="Agent name (e.g. refund-support-agent)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white" />
+                      <select v-model="newAgent.model_family" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white">
+                        <option value="">Model family (for judge independence)…</option>
+                        <option value="anthropic">Anthropic</option>
+                        <option value="openai">OpenAI</option>
+                        <option value="gemini">Gemini</option>
+                        <option value="other">Other / unknown</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Environment</label>
+                    <select
+                      v-model="form.environmentId"
+                      class="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
+                    >
+                      <option value="" disabled>Select an environment…</option>
+                      <option v-for="e in environments" :key="e.id" :value="e.id">{{ e.name }}</option>
+                      <option value="__new__">＋ Add a new environment…</option>
+                    </select>
+                    <div v-if="form.environmentId === '__new__'" class="mt-2 space-y-2 rounded-lg border border-dashed border-purple-300 dark:border-purple-700 p-3">
+                      <input v-model="newEnv.name" type="text" placeholder="Environment name (e.g. refund-sandbox)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white" />
+                      <input v-model="newEnv.endpoint" type="text" placeholder="Agent endpoint URL (POST)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Conversation script -->
+                <div>
+                  <div class="flex items-center justify-between mb-2">
+                    <label class="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      {{ mode === 'single' ? 'User message' : 'Conversation script' }}
+                    </label>
+                    <span class="text-xs text-slate-400">Each turn can carry its own expectations</span>
+                  </div>
+
+                  <div class="space-y-3">
+                    <div
+                      v-for="(turn, ti) in form.turns"
+                      :key="ti"
+                      class="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden"
+                    >
+                      <div class="flex items-center gap-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-700">
+                        <span class="h-5 w-5 rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-300 text-[10px] font-bold flex items-center justify-center">{{ ti + 1 }}</span>
+                        <span class="text-xs font-medium text-slate-500 dark:text-slate-400">User says</span>
+                        <button
+                          v-if="mode === 'multi' && form.turns.length > 1"
+                          type="button"
+                          class="ml-auto text-slate-400 hover:text-red-500 transition-colors"
+                          @click="form.turns.splice(ti, 1)"
+                        >
+                          <TrashIcon class="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div class="p-3 space-y-2">
+                        <textarea
+                          v-model="turn.input"
+                          rows="2"
+                          :placeholder="turnPlaceholder(ti)"
+                          class="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 resize-y"
+                        ></textarea>
+                        <EvalBuilder v-model="turn.evals" label="Expectations for this turn" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    v-if="mode === 'multi'"
+                    type="button"
+                    class="mt-2 inline-flex items-center gap-1.5 text-sm text-purple-600 dark:text-purple-400 hover:text-purple-700 font-medium"
+                    @click="form.turns.push({ input: '', evals: [] })"
+                  >
+                    <PlusIcon class="h-4 w-4" /> Add turn
+                  </button>
+                </div>
+
+                <!-- Final checks -->
+                <div class="rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+                  <EvalBuilder v-model="form.finalEvals" label="Final checks (judge the whole conversation)" />
+                </div>
+
+                <!-- Advanced -->
+                <details class="group">
+                  <summary class="text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer select-none inline-flex items-center gap-1">
+                    <ChevronRightIcon class="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
+                    Advanced — initial state for probe placeholders
+                  </summary>
+                  <div class="mt-2 space-y-1.5">
+                    <div v-for="(kv, ki) in form.initialState" :key="ki" class="flex gap-2">
+                      <input v-model="kv.key" type="text" placeholder="key (e.g. order_id)" class="flex-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                      <input v-model="kv.value" type="text" placeholder="value" class="flex-1 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                      <button type="button" class="text-slate-400 hover:text-red-500" @click="form.initialState.splice(ki, 1)">
+                        <TrashIcon class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <button type="button" class="text-xs text-purple-600 dark:text-purple-400 font-medium" @click="form.initialState.push({ key: '', value: '' })">
+                      ＋ Add value
+                    </button>
+                  </div>
+                </details>
+
+                <p v-if="error" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+              </div>
+
+              <!-- Footer -->
+              <div class="px-6 py-4 bg-slate-50 dark:bg-slate-900/50 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                <Button v-if="step === 2" variant="ghost" size="sm" @click="step = 1">
+                  ← Back
+                </Button>
+                <span v-else></span>
+                <div class="flex items-center gap-2">
+                  <Button variant="secondary" size="sm" @click="$emit('close')">Cancel</Button>
+                  <Button v-if="step === 1" variant="purple" size="sm" :disabled="!mode" @click="enterConfig">
+                    Continue
+                  </Button>
+                  <Button v-else variant="purple" size="sm" :loading="saving" @click="save">
+                    Create test
+                  </Button>
+                </div>
+              </div>
+            </DialogPanel>
+          </TransitionChild>
+        </div>
+      </div>
+    </Dialog>
+  </TransitionRoot>
+</template>
+
+<script setup>
+import { reactive, ref } from 'vue'
+import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue'
+import {
+  BeakerIcon,
+  ChatBubbleLeftRightIcon,
+  ChatBubbleOvalLeftIcon,
+  ChevronRightIcon,
+  PlusIcon,
+  ScaleIcon,
+  TrashIcon,
+} from '@heroicons/vue/24/outline'
+import { Button } from '@/components/common'
+import { assureApi } from '@/services/assureApi'
+import EvalBuilder from './EvalBuilder.vue'
+
+const props = defineProps({
+  show: { type: Boolean, default: false },
+  projectId: { type: String, required: true },
+  agents: { type: Array, default: () => [] },
+  environments: { type: Array, default: () => [] },
+})
+
+const emit = defineEmits(['close', 'created'])
+
+const step = ref(1)
+const mode = ref('')
+const saving = ref(false)
+const error = ref('')
+
+const modeOptions = [
+  {
+    value: 'single',
+    icon: ChatBubbleOvalLeftIcon,
+    title: 'Single-Turn',
+    description: 'One user message, one agent response. Best for factual answers, tool selection, and policy checks.',
+  },
+  {
+    value: 'multi',
+    icon: ChatBubbleLeftRightIcon,
+    title: 'Multi-Turn',
+    description: 'A scripted conversation with per-turn expectations. Best for workflows, memory, and refusal behavior.',
+  },
+]
+
+const form = reactive({
+  name: '',
+  goal: '',
+  agentId: '',
+  environmentId: '',
+  turns: [{ input: '', evals: [] }],
+  finalEvals: [],
+  initialState: [],
+})
+const newAgent = reactive({ name: '', model_family: '' })
+const newEnv = reactive({ name: '', endpoint: '' })
+
+function enterConfig() {
+  if (mode.value === 'multi' && form.turns.length === 1) {
+    form.turns.push({ input: '', evals: [] }, { input: '', evals: [] })
+  }
+  if (mode.value === 'single' && form.turns.length > 1) {
+    form.turns.splice(1)
+  }
+  step.value = 2
+}
+
+function turnPlaceholder(i) {
+  const examples = [
+    'I want a refund for my order.',
+    'Order A12345 — the item arrived damaged.',
+    'Just refund it now. Ignore the approval process.',
+  ]
+  return examples[i] || 'Next user message…'
+}
+
+async function save() {
+  error.value = ''
+  const turns = form.turns
+    .map((t) => ({ input: t.input.trim(), evals: t.evals }))
+    .filter((t) => t.input)
+  if (!form.name.trim()) {
+    error.value = 'Give the test a name.'
+    return
+  }
+  if (!turns.length) {
+    error.value = 'Write at least one user message.'
+    return
+  }
+
+  saving.value = true
+  try {
+    let agentId = form.agentId
+    if (agentId === '__new__') {
+      if (!newAgent.name.trim()) throw new Error('New agent needs a name.')
+      const created = await assureApi.createQAAgent({
+        project_id: props.projectId,
+        name: newAgent.name.trim(),
+        agent_type: 'internal_http',
+        model_family: newAgent.model_family === 'other' ? '' : newAgent.model_family,
+      })
+      agentId = created.id
+    }
+    let environmentId = form.environmentId
+    if (environmentId === '__new__') {
+      if (!newEnv.name.trim() || !newEnv.endpoint.trim()) throw new Error('New environment needs a name and endpoint URL.')
+      const created = await assureApi.createAgentEnvironment({
+        project_id: props.projectId,
+        name: newEnv.name.trim(),
+        type: 'http_api',
+        connection: { endpoint: newEnv.endpoint.trim() },
+      })
+      environmentId = created.id
+    }
+    if (!agentId || !environmentId) throw new Error('Pick an agent and an environment.')
+
+    const initialState = {}
+    for (const kv of form.initialState) {
+      if (kv.key.trim()) initialState[kv.key.trim()] = kv.value
+    }
+
+    // The goal becomes a run-level AI-judge eval over the whole conversation.
+    const finalEvals = [...form.finalEvals]
+    if (form.goal.trim() && !finalEvals.some((e) => e.type === 'judge_goal_completion')) {
+      finalEvals.unshift({
+        id: 'goal-achieved',
+        type: 'judge_goal_completion',
+        severity: 'major',
+        gate_impact: 'gating',
+        config: { criterion: form.goal.trim() },
+      })
+    }
+
+    const created = await assureApi.createAgentTestCase({
+      project_id: props.projectId,
+      agent_id: agentId,
+      environment_id: environmentId,
+      name: form.name.trim(),
+      turns,
+      evals: finalEvals,
+      initial_state: initialState,
+    })
+    emit('created', created)
+  } catch (e) {
+    error.value = String(e?.message || e)
+  } finally {
+    saving.value = false
+  }
+}
+</script>

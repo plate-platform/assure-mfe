@@ -617,8 +617,24 @@ class AssureAPI {
     return this.request(`/agent-qa/agents?project_id=${encodeURIComponent(projectId)}`)
   }
 
+  async createQAAgent(data) {
+    return this.request('/agent-qa/agents', { method: 'POST', body: JSON.stringify(data) })
+  }
+
+  async listAgentEnvironments(projectId) {
+    return this.request(`/agent-qa/environments?project_id=${encodeURIComponent(projectId)}`)
+  }
+
+  async createAgentEnvironment(data) {
+    return this.request('/agent-qa/environments', { method: 'POST', body: JSON.stringify(data) })
+  }
+
   async listAgentTestCases(projectId) {
     return this.request(`/agent-qa/test-cases?project_id=${encodeURIComponent(projectId)}`)
+  }
+
+  async createAgentTestCase(data) {
+    return this.request('/agent-qa/test-cases', { method: 'POST', body: JSON.stringify(data) })
   }
 
   async executeAgentTestCase(testCaseId) {
@@ -634,6 +650,17 @@ class AssureAPI {
 
   async getAgentRun(runId) {
     return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}`)
+  }
+
+  async listAgentRunReviews(runId) {
+    return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}/reviews`)
+  }
+
+  async createAgentRunReview(runId, data) {
+    return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
   }
 }
 
