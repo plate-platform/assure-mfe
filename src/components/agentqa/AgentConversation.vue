@@ -50,18 +50,44 @@
               <span v-else class="italic text-slate-400">No response</span>
             </div>
 
-            <!-- Transport / adapter error -->
+            <!-- Partial / no-output execution state -->
+            <p
+              v-if="turn.output_status === 'partial'"
+              class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+            >
+              Partial response — generation never completed; shown for review only
+            </p>
+
+            <!-- Transport / adapter error, with the machine-readable code -->
             <div
               v-if="turn.error"
               class="mt-2 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300"
             >
+              <code v-if="turn.error_code" class="mr-1.5 px-1 py-0.5 rounded bg-red-100 dark:bg-red-900/50 text-[10px] font-semibold">{{ turn.error_code }}</code>
               {{ turn.error }}
+            </div>
+
+            <!-- Per-turn screenshot (browser transport) -->
+            <div v-if="turn.screenshot_b64" class="mt-2">
+              <img
+                :src="turn.screenshot_b64"
+                alt="Page after this turn"
+                class="rounded-lg border border-slate-200 dark:border-slate-700 cursor-zoom-in transition-all"
+                :class="zoomed[turn.index] ? 'max-w-full' : 'max-w-[240px] max-h-40 object-cover object-top'"
+                @click="zoomed[turn.index] = !zoomed[turn.index]"
+              />
             </div>
 
             <!-- Tool calls -->
             <div v-if="turn.tool_calls?.length" class="mt-2 space-y-1.5">
               <ToolCallRow v-for="(call, ci) in turn.tool_calls" :key="ci" :call="call" />
             </div>
+            <p
+              v-else-if="turn.screenshot_b64 && !turn.tool_calls_reported && !turn.error"
+              class="mt-1.5 text-[11px] text-slate-400 inline-flex items-center gap-1"
+            >
+              <ComputerDesktopIcon class="h-3.5 w-3.5" /> Captured from UI — tool telemetry not observable through a browser
+            </p>
             <p
               v-else-if="turn.tool_calls_reported === false && !turn.error"
               class="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400 inline-flex items-center gap-1"
@@ -103,10 +129,11 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import {
   BoltIcon,
   ClockIcon,
+  ComputerDesktopIcon,
   CpuChipIcon,
   DocumentTextIcon,
   EyeSlashIcon,
@@ -122,6 +149,7 @@ const props = defineProps({
 })
 
 const turns = computed(() => props.trace?.turns || [])
+const zoomed = reactive({})
 
 function evalsForTurn(index) {
   return props.evals.filter((e) => e.turn_index === index)

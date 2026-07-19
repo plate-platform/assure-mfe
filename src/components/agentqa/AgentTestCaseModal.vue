@@ -116,7 +116,48 @@
                     </select>
                     <div v-if="form.environmentId === '__new__'" class="mt-2 space-y-2 rounded-lg border border-dashed border-purple-300 dark:border-purple-700 p-3">
                       <input v-model="newEnv.name" type="text" placeholder="Environment name (e.g. refund-sandbox)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white" />
-                      <input v-model="newEnv.endpoint" type="text" placeholder="Agent endpoint URL (POST)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+
+                      <!-- Transport: API vs browser-driven UI -->
+                      <div class="flex gap-1">
+                        <button
+                          v-for="opt in [
+                            { key: 'http_api', label: 'HTTP API' },
+                            { key: 'browser_ui', label: 'Browser UI' },
+                          ]"
+                          :key="opt.key"
+                          type="button"
+                          class="flex-1 rounded-md px-2 py-1 text-xs font-medium border transition-colors"
+                          :class="newEnv.type === opt.key
+                            ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300'
+                            : 'border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400'"
+                          @click="newEnv.type = opt.key"
+                        >
+                          {{ opt.label }}
+                        </button>
+                      </div>
+
+                      <template v-if="newEnv.type === 'http_api'">
+                        <input v-model="newEnv.endpoint" type="text" placeholder="Agent endpoint URL (POST)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                      </template>
+                      <template v-else>
+                        <input v-model="newEnv.startUrl" type="text" placeholder="Start URL (the page hosting the copilot)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                        <input v-model="newEnv.inputSelector" type="text" placeholder="Chat input selector (e.g. #chat-input)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                        <input v-model="newEnv.responseSelector" type="text" placeholder="Assistant messages selector — all of them; the newest is tracked automatically" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                        <input v-model="newEnv.submitSelector" type="text" placeholder="Send button selector (empty = press Enter)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                        <input v-model="newEnv.doneSelector" type="text" placeholder="Completion marker selector (optional — else text-stability)" class="w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white" />
+                        <details>
+                          <summary class="text-[10px] text-slate-400 cursor-pointer select-none">Advanced — login &amp; init steps (JSON)</summary>
+                          <textarea
+                            v-model="newEnv.advancedJson"
+                            rows="3"
+                            placeholder='{"login": {"type": "login_steps", "login_steps": […], "success_selector": "#app"}, "init_steps": […], "source_selector": ".sources"}'
+                            class="mt-1 w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[10px] font-mono text-slate-900 dark:text-white"
+                          ></textarea>
+                        </details>
+                        <p class="text-[10px] text-slate-400">
+                          Tool calls and token usage aren't observable through a UI — evidence completeness will reflect that honestly.
+                        </p>
+                      </template>
                     </div>
                   </div>
                 </div>
@@ -277,7 +318,17 @@ const form = reactive({
   initialState: [],
 })
 const newAgent = reactive({ name: '', model_family: '' })
-const newEnv = reactive({ name: '', endpoint: '' })
+const newEnv = reactive({
+  name: '',
+  type: 'http_api',
+  endpoint: '',
+  startUrl: '',
+  inputSelector: '',
+  responseSelector: '',
+  submitSelector: '',
+  doneSelector: '',
+  advancedJson: '',
+})
 
 function enterConfig() {
   if (mode.value === 'multi' && form.turns.length === 1) {
@@ -327,13 +378,35 @@ async function save() {
     }
     let environmentId = form.environmentId
     if (environmentId === '__new__') {
-      if (!newEnv.name.trim() || !newEnv.endpoint.trim()) throw new Error('New environment needs a name and endpoint URL.')
-      const created = await assureApi.createAgentEnvironment({
-        project_id: props.projectId,
-        name: newEnv.name.trim(),
-        type: 'http_api',
-        connection: { endpoint: newEnv.endpoint.trim() },
-      })
+      if (!newEnv.name.trim()) throw new Error('New environment needs a name.')
+      const payload = { project_id: props.projectId, name: newEnv.name.trim() }
+      if (newEnv.type === 'browser_ui') {
+        if (!newEnv.startUrl.trim() || !newEnv.inputSelector.trim() || !newEnv.responseSelector.trim()) {
+          throw new Error('Browser environments need a start URL, input selector and response selector.')
+        }
+        let advanced = {}
+        if (newEnv.advancedJson.trim()) {
+          try {
+            advanced = JSON.parse(newEnv.advancedJson)
+          } catch {
+            throw new Error('Advanced browser config is not valid JSON.')
+          }
+        }
+        payload.type = 'browser_ui'
+        payload.browser_ui = {
+          start_url: newEnv.startUrl.trim(),
+          input_selector: newEnv.inputSelector.trim(),
+          response_selector: newEnv.responseSelector.trim(),
+          submit_selector: newEnv.submitSelector.trim(),
+          response_done_selector: newEnv.doneSelector.trim(),
+          ...advanced,
+        }
+      } else {
+        if (!newEnv.endpoint.trim()) throw new Error('New environment needs an endpoint URL.')
+        payload.type = 'http_api'
+        payload.connection = { endpoint: newEnv.endpoint.trim() }
+      }
+      const created = await assureApi.createAgentEnvironment(payload)
       environmentId = created.id
     }
     if (!agentId || !environmentId) throw new Error('Pick an agent and an environment.')
