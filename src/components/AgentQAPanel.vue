@@ -111,7 +111,9 @@
                 size="sm"
                 :loading="!!executingSuite[tc.id]"
                 :disabled="!!executing[tc.id] || !!executingSuite[tc.id]"
-                title="Run a 3-sample suite — agents are stochastic, distributions are trustworthy"
+                :title="isSimulated(tc)
+                  ? 'Run 3 independent AI-simulated conversations — pass^3 shows whether the agent holds its line across repeated attacks'
+                  : 'Run a 3-sample suite — agents are stochastic, so a distribution is more trustworthy than one run'"
                 @click="executeSuite(tc)"
               >
                 ×3
@@ -131,6 +133,7 @@
               :key="group.id"
               :group="group"
               :case-name="caseName(group.test_case_id)"
+              :simulated="isSimulated(caseFor(group.test_case_id))"
               @refresh="refresh"
             />
           </div>

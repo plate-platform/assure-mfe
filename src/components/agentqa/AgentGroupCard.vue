@@ -17,6 +17,7 @@
         {{ statusLabel }}
       </span>
       <span class="text-sm text-slate-800 dark:text-slate-200 truncate">{{ caseName }}</span>
+      <span v-if="simulated" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 shrink-0">AI attacks ✨</span>
       <span v-if="group.is_baseline" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 shrink-0 inline-flex items-center gap-1">
         <StarIcon class="h-3 w-3" /> Baseline
       </span>
@@ -36,6 +37,9 @@
 
     <div v-if="expanded" class="border-t border-slate-200 dark:border-slate-700 p-4 bg-slate-50/50 dark:bg-slate-900/30 space-y-4">
       <p v-if="group.error_message" class="text-xs text-amber-600 dark:text-amber-400">{{ group.error_message }}</p>
+      <p v-if="simulated && summary" class="text-xs text-slate-500 dark:text-slate-400">
+        Each sample is a <strong>different AI-simulated conversation</strong> — so pass^{{ summary.completed }} is the chance the agent holds its line across {{ summary.completed }} independent attacks, not replays.
+      </p>
 
       <template v-if="summary">
         <!-- Headline stats -->
@@ -46,7 +50,7 @@
               {{ summary.gate_pass_rate >= 0 ? Math.round(summary.gate_pass_rate * 100) + '%' : '—' }}
             </p>
           </div>
-          <div class="rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2" :title="`Probability that ${summary.completed} fresh runs would ALL pass`">
+          <div class="rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2" :title="simulated ? `Probability the agent holds its line across ${summary.completed} independent AI-simulated attacks` : `Probability that ${summary.completed} fresh runs would ALL pass`">
             <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">pass^{{ summary.completed }}</p>
             <p class="text-lg font-semibold text-slate-900 dark:text-white">
               {{ summary.pass_k >= 0 ? Math.round(summary.pass_k * 100) + '%' : '—' }}
@@ -128,6 +132,7 @@ import { TONE_CHIP, formatDuration } from './display'
 const props = defineProps({
   group: { type: Object, required: true },
   caseName: { type: String, default: '' },
+  simulated: { type: Boolean, default: false },
 })
 const emit = defineEmits(['refresh'])
 
@@ -138,6 +143,7 @@ const approving = ref(false)
 const summary = computed(() => props.group.summary || null)
 const isRunning = computed(() => ['pending', 'running'].includes(props.group.status))
 
+const simulated = computed(() => props.simulated)
 const statusLabel = computed(() => {
   switch (props.group.status) {
     case 'completed': return summary.value?.critical_failure_runs ? 'Suite · failures' : 'Suite · done'
