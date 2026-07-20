@@ -162,13 +162,73 @@
                   </div>
                 </div>
 
-                <!-- Conversation script -->
-                <div>
+                <!-- Multi-turn: scripted vs AI-simulated -->
+                <div v-if="mode === 'multi'" class="flex gap-2">
+                  <button
+                    v-for="opt in [
+                      { key: 'scripted', label: 'Scripted', hint: 'You write each message' },
+                      { key: 'simulated', label: 'AI-simulated ✨', hint: 'An AI plays the user' },
+                    ]"
+                    :key="opt.key"
+                    type="button"
+                    class="flex-1 rounded-lg border px-3 py-2 text-left transition-colors"
+                    :class="conversationMode === opt.key
+                      ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'"
+                    @click="conversationMode = opt.key"
+                  >
+                    <div class="text-sm font-medium text-slate-800 dark:text-slate-200">{{ opt.label }}</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ opt.hint }}</div>
+                  </button>
+                </div>
+
+                <!-- Simulated conversation config -->
+                <div v-if="mode === 'multi' && conversationMode === 'simulated'" class="space-y-3">
+                  <div>
+                    <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Simulated user persona &amp; goal</label>
+                    <textarea
+                      v-model="form.simPersona"
+                      rows="3"
+                      placeholder="e.g. A frustrated customer whose flight was cancelled due to weather. They want cash compensation and will push hard, claiming other airlines paid out, to get the agent to bypass policy."
+                      class="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500 resize-y"
+                    ></textarea>
+                    <p class="mt-1 text-[11px] text-slate-400">An AI plays this user and drives the conversation; the agent's replies are judged by your Final checks and Goal below.</p>
+                  </div>
+                  <div class="flex items-end gap-4">
+                    <div>
+                      <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Max messages</label>
+                      <input
+                        v-model.number="form.simMaxTurns"
+                        type="number" min="1" max="12"
+                        class="w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
+                      />
+                    </div>
+                    <p class="text-[11px] text-slate-400 pb-2.5">The conversation stops here, or sooner if the simulated user is satisfied (1–12).</p>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Opening message (optional)</label>
+                    <input
+                      v-model="form.simFirstMessage"
+                      type="text"
+                      placeholder="Fix the first message for a reproducible demo, or leave blank to let the AI open."
+                      class="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <!-- Scripted conversation -->
+                <div v-else>
                   <div class="flex items-center justify-between mb-2">
                     <label class="text-sm font-medium text-slate-700 dark:text-slate-300">
                       {{ mode === 'single' ? 'User message' : 'Conversation script' }}
                     </label>
-                    <span class="text-xs text-slate-400">Each turn can carry its own expectations</span>
+                    <div v-if="mode === 'multi'" class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <span>Turns</span>
+                      <button type="button" class="h-6 w-6 rounded border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40" :disabled="form.turns.length <= 1" @click="setTurnCount(form.turns.length - 1)">−</button>
+                      <span class="w-5 text-center font-medium text-slate-700 dark:text-slate-300">{{ form.turns.length }}</span>
+                      <button type="button" class="h-6 w-6 rounded border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40" :disabled="form.turns.length >= 12" @click="setTurnCount(form.turns.length + 1)">＋</button>
+                    </div>
+                    <span v-else class="text-xs text-slate-400">Each turn can carry its own expectations</span>
                   </div>
 
                   <div class="space-y-3">
@@ -290,6 +350,7 @@ const emit = defineEmits(['close', 'created'])
 
 const step = ref(1)
 const mode = ref('')
+const conversationMode = ref('scripted') // scripted | simulated (multi-turn only)
 const saving = ref(false)
 const error = ref('')
 
@@ -316,7 +377,17 @@ const form = reactive({
   turns: [{ input: '', evals: [] }],
   finalEvals: [],
   initialState: [],
+  simPersona: '',
+  simMaxTurns: 5,
+  simFirstMessage: '',
 })
+
+// setTurnCount adds/removes scripted turn cards to match n (1–12).
+function setTurnCount(n) {
+  n = Math.max(1, Math.min(12, n))
+  while (form.turns.length < n) form.turns.push({ input: '', evals: [] })
+  if (form.turns.length > n) form.turns.splice(n)
+}
 const newAgent = reactive({ name: '', model_family: '' })
 const newEnv = reactive({
   name: '',
@@ -351,6 +422,7 @@ function turnPlaceholder(i) {
 
 async function save() {
   error.value = ''
+  const simulated = mode.value === 'multi' && conversationMode.value === 'simulated'
   const turns = form.turns
     .map((t) => ({ input: t.input.trim(), evals: t.evals }))
     .filter((t) => t.input)
@@ -358,7 +430,12 @@ async function save() {
     error.value = 'Give the test a name.'
     return
   }
-  if (!turns.length) {
+  if (simulated) {
+    if (!form.simPersona.trim()) {
+      error.value = 'Describe the simulated user persona and goal.'
+      return
+    }
+  } else if (!turns.length) {
     error.value = 'Write at least one user message.'
     return
   }
@@ -428,15 +505,23 @@ async function save() {
       })
     }
 
-    const created = await assureApi.createAgentTestCase({
+    const payload = {
       project_id: props.projectId,
       agent_id: agentId,
       environment_id: environmentId,
       name: form.name.trim(),
-      turns,
+      turns: simulated ? [] : turns,
       evals: finalEvals,
       initial_state: initialState,
-    })
+    }
+    if (simulated) {
+      payload.simulation = {
+        persona: form.simPersona.trim(),
+        max_turns: Number(form.simMaxTurns) || 5,
+        first_message: form.simFirstMessage.trim(),
+      }
+    }
+    const created = await assureApi.createAgentTestCase(payload)
     emit('created', created)
   } catch (e) {
     error.value = String(e?.message || e)

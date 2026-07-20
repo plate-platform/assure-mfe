@@ -84,9 +84,11 @@
                 <Badge :variant="isMultiTurn(tc) ? 'primary' : 'success'">
                   {{ isMultiTurn(tc) ? 'Multi-Turn' : 'Single-Turn' }}
                 </Badge>
+                <Badge v-if="isSimulated(tc)" variant="purple">AI-simulated ✨</Badge>
               </div>
               <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                <template v-if="isMultiTurn(tc)">{{ tc.turns.length }} turns</template>
+                <template v-if="isSimulated(tc)">up to {{ tc.simulation.max_turns || 5 }} turns</template>
+                <template v-else-if="isMultiTurn(tc)">{{ tc.turns.length }} turns</template>
                 <template v-else>1 turn</template>
                 · {{ checkCount(tc) }} check{{ checkCount(tc) === 1 ? '' : 's' }}
                 <template v-if="agentName(tc.agent_id)"> · {{ agentName(tc.agent_id) }}</template>
@@ -219,6 +221,7 @@ import {
   formatDuration,
   formatTimeAgo,
   isMultiTurn,
+  isSimulated,
 } from './agentqa/display'
 
 const props = defineProps({

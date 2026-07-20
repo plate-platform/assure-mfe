@@ -110,5 +110,9 @@ export function prettyJSON(value) {
 }
 
 export function isMultiTurn(testCase) {
-  return (testCase?.turns?.length || 0) > 1
+  return !!testCase?.simulation || (testCase?.turns?.length || 0) > 1
+}
+
+export function isSimulated(testCase) {
+  return !!testCase?.simulation
 }
