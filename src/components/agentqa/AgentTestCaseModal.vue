@@ -26,7 +26,7 @@
                     <BeakerIcon class="h-6 w-6 text-white" />
                   </div>
                   <div>
-                    <DialogTitle as="h3" class="text-lg font-semibold text-white">New Agent Test</DialogTitle>
+                    <DialogTitle as="h3" class="text-lg font-semibold text-white">{{ isEdit ? 'Edit Agent Test' : 'New Agent Test' }}</DialogTitle>
                     <p class="mt-0.5 text-sm text-purple-200">
                       {{ step === 1 ? 'How should this test talk to the agent?' : (mode === 'single' ? 'Single-Turn test' : 'Multi-Turn conversation test') }}
                     </p>
@@ -321,7 +321,7 @@
                     Continue
                   </Button>
                   <Button v-else variant="purple" size="sm" :loading="saving" @click="save">
-                    Create test
+                    {{ isEdit ? 'Save changes' : 'Create test' }}
                   </Button>
                 </div>
               </div>
@@ -334,7 +334,7 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue'
 import {
   BeakerIcon,
@@ -354,13 +354,16 @@ const props = defineProps({
   projectId: { type: String, required: true },
   agents: { type: Array, default: () => [] },
   environments: { type: Array, default: () => [] },
+  // When set, the modal edits an existing case (PUT) instead of creating one.
+  editCase: { type: Object, default: null },
 })
 
-const emit = defineEmits(['close', 'created'])
+const emit = defineEmits(['close', 'created', 'updated'])
 
+const isEdit = computed(() => !!props.editCase)
 const step = ref(1)
 const mode = ref('')
-const conversationMode = ref('scripted') // scripted | simulated (multi-turn only)
+const conversationMode = ref('scripted') // scripted | simulated | manual (multi-turn only)
 const saving = ref(false)
 const error = ref('')
 
@@ -391,6 +394,61 @@ const form = reactive({
   simMaxTurns: 5,
   simFirstMessage: '',
 })
+
+// Reset to a fresh create, or prefill from an existing case for editing,
+// whenever the modal opens.
+watch(
+  () => props.show,
+  (open) => {
+    if (!open) return
+    if (props.editCase) prefillFromEdit(props.editCase)
+    else resetForm()
+  },
+  { immediate: true }
+)
+
+function resetForm() {
+  step.value = 1
+  mode.value = ''
+  conversationMode.value = 'scripted'
+  error.value = ''
+  Object.assign(form, {
+    name: '', goal: '', agentId: '', environmentId: '',
+    turns: [{ input: '', evals: [] }], finalEvals: [], initialState: [],
+    simPersona: '', simMaxTurns: 5, simFirstMessage: '',
+  })
+}
+
+function prefillFromEdit(tc) {
+  error.value = ''
+  form.name = tc.name || ''
+  form.agentId = tc.agent_id || ''
+  form.environmentId = tc.environment_id || ''
+  form.goal = '' // existing judge_goal_completion evals are kept in finalEvals as-is
+  form.finalEvals = (tc.evals || []).map((e) => JSON.parse(JSON.stringify(e)))
+  form.initialState = Object.entries(tc.initial_state || {}).map(([key, value]) => ({ key, value }))
+  form.simPersona = ''
+  form.simMaxTurns = 5
+  form.simFirstMessage = ''
+  form.turns = [{ input: '', evals: [] }]
+
+  if (tc.simulation) {
+    mode.value = 'multi'
+    conversationMode.value = 'simulated'
+    form.simPersona = tc.simulation.persona || ''
+    form.simMaxTurns = tc.simulation.max_turns || 5
+    form.simFirstMessage = tc.simulation.first_message || ''
+  } else if (tc.interactive) {
+    mode.value = 'multi'
+    conversationMode.value = 'manual'
+  } else {
+    const turns = (tc.turns || []).map((t) => ({ input: t.input, evals: (t.evals || []).map((e) => JSON.parse(JSON.stringify(e))) }))
+    form.turns = turns.length ? turns : [{ input: '', evals: [] }]
+    mode.value = turns.length > 1 ? 'multi' : 'single'
+    conversationMode.value = 'scripted'
+  }
+  step.value = 2 // skip the strategy picker when editing
+}
 
 // setTurnCount adds/removes scripted turn cards to match n (1–12).
 function setTurnCount(n) {
@@ -538,8 +596,19 @@ async function save() {
       }
     }
     if (manual) payload.interactive = true
-    const created = await assureApi.createAgentTestCase(payload)
-    emit('created', created)
+
+    if (isEdit.value) {
+      // Content-only update — preserve category/tags/interactive; approval
+      // stays a separate action so a draft isn't silently activated.
+      payload.category = props.editCase.category || ''
+      payload.scenario_tags = props.editCase.scenario_tags || []
+      if (props.editCase.interactive) payload.interactive = true
+      const updated = await assureApi.updateAgentTestCase(props.editCase.id, payload)
+      emit('updated', updated)
+    } else {
+      const created = await assureApi.createAgentTestCase(payload)
+      emit('created', created)
+    }
   } catch (e) {
     error.value = String(e?.message || e)
   } finally {

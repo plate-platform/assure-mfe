@@ -23,7 +23,10 @@
           <Button variant="ghost" size="sm" :disabled="loading || !available" @click="refresh">
             <ArrowPathIcon class="h-4 w-4" :class="loading ? 'animate-spin' : ''" />
           </Button>
-          <Button variant="purple" size="sm" :disabled="!available" @click="showCreate = true">
+          <Button variant="secondary" size="sm" :disabled="!available || !agents.length" title="Generate draft tests with AI" @click="showGenerate = true">
+            <SparklesIcon class="h-4 w-4 mr-1" /> Generate
+          </Button>
+          <Button variant="purple" size="sm" :disabled="!available" @click="openCreate">
             <PlusIcon class="h-4 w-4 mr-1" /> New Agent Test
           </Button>
         </div>
@@ -59,10 +62,52 @@
       </EmptyState>
 
       <template v-else>
-        <!-- Test cases -->
+        <!-- Needs review: AI-generated drafts (not runnable until approved) -->
+        <div v-if="draftCases.length" class="mb-6">
+          <h3 class="text-xs font-semibold uppercase tracking-wide text-amber-500 mb-2 inline-flex items-center gap-1.5">
+            <SparklesIcon class="h-4 w-4" /> Needs review — {{ draftCases.length }} generated draft{{ draftCases.length === 1 ? '' : 's' }}
+          </h3>
+          <div class="space-y-2">
+            <div v-for="tc in draftCases" :key="tc.id" class="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/10 overflow-hidden">
+              <div class="flex items-center gap-3 px-4 py-2.5">
+                <span v-if="tc.category" class="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0" :class="TONE_CHIP[(CATEGORY_META[tc.category] || {}).tone || 'default']">{{ categoryLabel(tc.category) }}</span>
+                <span class="text-sm font-medium text-slate-900 dark:text-white truncate flex-1">{{ tc.name }}</span>
+                <span class="text-[11px] text-slate-500 shrink-0">{{ isSimulated(tc) ? 'simulated' : (tc.turns?.length || 0) + ' turn' + ((tc.turns?.length || 0) === 1 ? '' : 's') }} · {{ checkCount(tc) }} check{{ checkCount(tc) === 1 ? '' : 's' }}</span>
+                <button type="button" class="text-slate-400 hover:text-slate-600 shrink-0" @click="toggleDraft(tc.id)">
+                  <ChevronDownIcon class="h-4 w-4 transition-transform" :class="expandedDraft[tc.id] ? 'rotate-180' : ''" />
+                </button>
+              </div>
+              <!-- Preview -->
+              <div v-if="expandedDraft[tc.id]" class="px-4 pb-3 border-t border-amber-200/60 dark:border-amber-900/40 pt-2 space-y-2 text-xs">
+                <div v-if="isSimulated(tc)">
+                  <span class="font-medium text-slate-500">Simulated user:</span>
+                  <span class="text-slate-700 dark:text-slate-300"> {{ tc.simulation.persona }}</span>
+                </div>
+                <div v-else v-for="(t, ti) in tc.turns" :key="ti">
+                  <span class="font-medium text-slate-500">Turn {{ ti + 1 }}:</span>
+                  <span class="text-slate-700 dark:text-slate-300"> {{ t.input }}</span>
+                </div>
+                <div v-if="(tc.evals || []).length" class="flex flex-wrap gap-1.5 pt-1">
+                  <span v-for="(e, ei) in tc.evals" :key="ei" class="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                    {{ evalLabel(e) }}<span v-if="e.severity === 'critical'" class="text-red-500 font-semibold"> · veto</span>
+                  </span>
+                </div>
+              </div>
+              <!-- Actions -->
+              <div class="flex items-center gap-2 px-4 py-2 border-t border-amber-200/60 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/20">
+                <Button variant="success" size="sm" :loading="!!draftBusy[tc.id]" @click="approveDraft(tc)">Approve</Button>
+                <Button variant="secondary" size="sm" :disabled="!!draftBusy[tc.id]" @click="editDraft(tc)">Edit</Button>
+                <Button variant="ghost" size="sm" :disabled="!!draftBusy[tc.id]" @click="discardDraft(tc)">Discard</Button>
+                <span class="text-[11px] text-slate-400 ml-auto">Generated · not runnable until approved</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active test cases -->
         <div class="space-y-2">
           <div
-            v-for="tc in testCases"
+            v-for="tc in activeCases"
             :key="tc.id"
             class="flex items-center gap-3 rounded-xl border px-4 py-3 transition-colors"
             :class="tc.id === highlightCaseId
@@ -208,8 +253,21 @@
       :project-id="projectId"
       :agents="agents"
       :environments="environments"
-      @close="showCreate = false"
+      :edit-case="editingCase"
+      @close="closeCreate"
       @created="onCreated"
+      @updated="onUpdated"
+    />
+
+    <!-- Generate with AI -->
+    <AgentGenerateTestsModal
+      v-if="showGenerate"
+      :show="showGenerate"
+      :project-id="projectId"
+      :agents="agents"
+      :environments="environments"
+      @close="showGenerate = false"
+      @generated="refresh"
     />
 
     <!-- Interactive chat -->
@@ -224,7 +282,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   ArrowPathIcon,
   BeakerIcon,
@@ -234,18 +292,24 @@ import {
   CircleStackIcon,
   PlayIcon,
   PlusIcon,
+  SparklesIcon,
 } from '@heroicons/vue/24/outline'
 import { Badge, Button, Card, EmptyState, StatusBadge } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
 import AgentChatModal from './agentqa/AgentChatModal.vue'
+import AgentGenerateTestsModal from './agentqa/AgentGenerateTestsModal.vue'
 import AgentGroupCard from './agentqa/AgentGroupCard.vue'
 import AgentRunDetail from './agentqa/AgentRunDetail.vue'
 import AgentTestCaseModal from './agentqa/AgentTestCaseModal.vue'
 import {
+  CATEGORY_META,
   RUN_STATUS_META,
   TONE_CHIP,
+  categoryLabel,
+  evalLabel,
   formatDuration,
   formatTimeAgo,
+  isDraft,
   isInteractive,
   isMultiTurn,
   isSimulated,
@@ -259,6 +323,8 @@ const available = ref(true)
 const loading = ref(false)
 const loaded = ref(false)
 const showCreate = ref(false)
+const showGenerate = ref(false)
+const editingCase = ref(null)
 const chatCase = ref(null)
 const highlightCaseId = ref('')
 
@@ -270,9 +336,15 @@ const environments = ref([])
 const caseNames = ref({})
 const agentNames = ref({})
 const expanded = reactive({})
+const expandedDraft = reactive({})
+const draftBusy = reactive({})
 const executing = reactive({})
 const executingSuite = reactive({})
 const pollTimers = {}
+
+// Drafts (generated, awaiting review) vs active (runnable) cases.
+const draftCases = computed(() => testCases.value.filter(isDraft))
+const activeCases = computed(() => testCases.value.filter((tc) => !isDraft(tc)))
 
 onMounted(refresh)
 onBeforeUnmount(() => Object.values(pollTimers).forEach(clearInterval))
@@ -368,8 +440,25 @@ function pollRun(runId, tcId) {
   }, 1500)
 }
 
-function onCreated(tc) {
+function openCreate() {
+  editingCase.value = null
+  showCreate.value = true
+}
+
+function closeCreate() {
   showCreate.value = false
+  editingCase.value = null
+}
+
+function onCreated(tc) {
+  closeCreate()
+  highlightCaseId.value = tc.id
+  setTimeout(() => (highlightCaseId.value = ''), 4000)
+  refresh()
+}
+
+function onUpdated(tc) {
+  closeCreate()
   highlightCaseId.value = tc.id
   setTimeout(() => (highlightCaseId.value = ''), 4000)
   refresh()
@@ -377,6 +466,39 @@ function onCreated(tc) {
 
 function toggle(id) {
   expanded[id] = !expanded[id]
+}
+
+function toggleDraft(id) {
+  expandedDraft[id] = !expandedDraft[id]
+}
+
+async function approveDraft(tc) {
+  draftBusy[tc.id] = true
+  try {
+    await assureApi.approveAgentTestCase(tc.id)
+    await refresh()
+  } catch (e) {
+    console.error('Approve failed:', e)
+  } finally {
+    draftBusy[tc.id] = false
+  }
+}
+
+async function discardDraft(tc) {
+  draftBusy[tc.id] = true
+  try {
+    await assureApi.archiveAgentTestCase(tc.id)
+    await refresh()
+  } catch (e) {
+    console.error('Discard failed:', e)
+  } finally {
+    draftBusy[tc.id] = false
+  }
+}
+
+function editDraft(tc) {
+  editingCase.value = tc
+  showCreate.value = true
 }
 
 function caseName(id) {

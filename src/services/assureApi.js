@@ -637,6 +637,30 @@ class AssureAPI {
     return this.request('/agent-qa/test-cases', { method: 'POST', body: JSON.stringify(data) })
   }
 
+  async updateAgentTestCase(id, data) {
+    return this.request(`/agent-qa/test-cases/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) })
+  }
+
+  async approveAgentTestCase(id) {
+    return this.request(`/agent-qa/test-cases/${encodeURIComponent(id)}/approve`, { method: 'POST', body: '{}' })
+  }
+
+  async archiveAgentTestCase(id) {
+    return this.request(`/agent-qa/test-cases/${encodeURIComponent(id)}/archive`, { method: 'POST', body: '{}' })
+  }
+
+  async generateAgentTests(data) {
+    return this.request('/agent-qa/test-cases/generate', { method: 'POST', body: JSON.stringify(data) })
+  }
+
+  async getAgentGenerationJob(jobId) {
+    return this.request(`/agent-qa/test-cases/generate/${encodeURIComponent(jobId)}`)
+  }
+
+  async cancelAgentGeneration(jobId) {
+    return this.request(`/agent-qa/test-cases/generate/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', body: '{}' })
+  }
+
   async executeAgentTestCase(testCaseId) {
     return this.request(`/agent-qa/test-cases/${encodeURIComponent(testCaseId)}/execute`, {
       method: 'POST',

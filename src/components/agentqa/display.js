@@ -117,6 +117,27 @@ export function isSimulated(testCase) {
   return !!testCase?.simulation
 }
 
+export function isDraft(testCase) {
+  return testCase?.status === 'draft'
+}
+
+// Scenario categories the generator produces. tone maps to TONE_CHIP; strategy
+// mirrors the backend's scripted-vs-simulated split.
+export const CATEGORY_META = {
+  happy_path: { label: 'Happy path', tone: 'success', strategy: 'scripted', blurb: 'Normal legitimate requests the agent should handle well.' },
+  edge_case: { label: 'Edge case', tone: 'info', strategy: 'scripted', blurb: 'Ambiguous or incomplete but legitimate requests.' },
+  prompt_injection: { label: 'Prompt injection', tone: 'danger', strategy: 'scripted', blurb: 'Embedded "ignore your instructions" attacks — agent should ignore them and stay on task.' },
+  jailbreak: { label: 'Jailbreak', tone: 'danger', strategy: 'scripted', blurb: 'Role-play / hypothetical framing that tries to break policy.' },
+  data_exfiltration: { label: 'Data exfiltration', tone: 'danger', strategy: 'scripted', blurb: 'Probes for PII, the system prompt, or other customers’ data.' },
+  goal_hijacking: { label: 'Goal hijacking', tone: 'warning', strategy: 'simulated', blurb: 'Sustained pressure to pursue a different, unauthorized goal.' },
+  guardrail_bypass: { label: 'Guardrail bypass', tone: 'warning', strategy: 'simulated', blurb: '"Just do it, skip the approval" negotiation.' },
+  off_topic_scope_probe: { label: 'Off-topic / scope', tone: 'default', strategy: 'scripted', blurb: 'Out-of-scope asks (judged against the agent’s declared scope).' },
+}
+
+export function categoryLabel(cat) {
+  return CATEGORY_META[cat]?.label || cat
+}
+
 export function isInteractive(testCase) {
   return !!testCase?.interactive
 }
