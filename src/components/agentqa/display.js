@@ -116,3 +116,7 @@ export function isMultiTurn(testCase) {
 export function isSimulated(testCase) {
   return !!testCase?.simulation
 }
+
+export function isInteractive(testCase) {
+  return !!testCase?.interactive
+}

@@ -85,9 +85,11 @@
                   {{ isMultiTurn(tc) ? 'Multi-Turn' : 'Single-Turn' }}
                 </Badge>
                 <Badge v-if="isSimulated(tc)" variant="purple">AI-simulated ✨</Badge>
+                <Badge v-else-if="isInteractive(tc)" variant="purple">Manual 💬</Badge>
               </div>
               <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                <template v-if="isSimulated(tc)">up to {{ tc.simulation.max_turns || 5 }} turns</template>
+                <template v-if="isInteractive(tc)">live chat</template>
+                <template v-else-if="isSimulated(tc)">up to {{ tc.simulation.max_turns || 5 }} turns</template>
                 <template v-else-if="isMultiTurn(tc)">{{ tc.turns.length }} turns</template>
                 <template v-else>1 turn</template>
                 · {{ checkCount(tc) }} check{{ checkCount(tc) === 1 ? '' : 's' }}
@@ -96,6 +98,16 @@
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <StatusBadge v-if="lastRunFor(tc.id)" :status="statusBadgeFor(lastRunFor(tc.id))" />
+              <!-- Manual cases: chat live instead of batch run -->
+              <Button
+                v-if="isInteractive(tc)"
+                variant="purple"
+                size="sm"
+                @click="openChat(tc)"
+              >
+                <ChatBubbleLeftRightIcon class="h-3.5 w-3.5 mr-1" /> Chat
+              </Button>
+              <template v-else>
               <Button
                 variant="secondary"
                 size="sm"
@@ -118,6 +130,7 @@
               >
                 ×3
               </Button>
+              </template>
             </div>
           </div>
         </div>
@@ -198,6 +211,15 @@
       @close="showCreate = false"
       @created="onCreated"
     />
+
+    <!-- Interactive chat -->
+    <AgentChatModal
+      v-if="chatCase"
+      :show="!!chatCase"
+      :test-case="chatCase"
+      @close="chatCase = null"
+      @assessed="refresh"
+    />
   </Card>
 </template>
 
@@ -215,6 +237,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { Badge, Button, Card, EmptyState, StatusBadge } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
+import AgentChatModal from './agentqa/AgentChatModal.vue'
 import AgentGroupCard from './agentqa/AgentGroupCard.vue'
 import AgentRunDetail from './agentqa/AgentRunDetail.vue'
 import AgentTestCaseModal from './agentqa/AgentTestCaseModal.vue'
@@ -223,6 +246,7 @@ import {
   TONE_CHIP,
   formatDuration,
   formatTimeAgo,
+  isInteractive,
   isMultiTurn,
   isSimulated,
 } from './agentqa/display'
@@ -235,6 +259,7 @@ const available = ref(true)
 const loading = ref(false)
 const loaded = ref(false)
 const showCreate = ref(false)
+const chatCase = ref(null)
 const highlightCaseId = ref('')
 
 const testCases = ref([])
@@ -356,6 +381,10 @@ function toggle(id) {
 
 function caseName(id) {
   return caseNames.value[id] || 'Deleted test'
+}
+
+function openChat(tc) {
+  chatCase.value = tc
 }
 
 function caseFor(id) {

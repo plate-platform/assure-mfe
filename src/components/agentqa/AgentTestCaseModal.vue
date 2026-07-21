@@ -162,16 +162,17 @@
                   </div>
                 </div>
 
-                <!-- Multi-turn: scripted vs AI-simulated -->
-                <div v-if="mode === 'multi'" class="flex gap-2">
+                <!-- Multi-turn: how is the conversation driven? -->
+                <div v-if="mode === 'multi'" class="grid grid-cols-3 gap-2">
                   <button
                     v-for="opt in [
                       { key: 'scripted', label: 'Scripted', hint: 'You write each message' },
                       { key: 'simulated', label: 'AI-simulated ✨', hint: 'An AI plays the user' },
+                      { key: 'manual', label: 'Manual 💬', hint: 'You chat live, then assess' },
                     ]"
                     :key="opt.key"
                     type="button"
-                    class="flex-1 rounded-lg border px-3 py-2 text-left transition-colors"
+                    class="rounded-lg border px-3 py-2 text-left transition-colors"
                     :class="conversationMode === opt.key
                       ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
                       : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'"
@@ -180,6 +181,15 @@
                     <div class="text-sm font-medium text-slate-800 dark:text-slate-200">{{ opt.label }}</div>
                     <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ opt.hint }}</div>
                   </button>
+                </div>
+
+                <!-- Manual (interactive) conversation -->
+                <div v-if="mode === 'multi' && conversationMode === 'manual'" class="rounded-xl border border-dashed border-purple-300 dark:border-purple-700 bg-purple-50/40 dark:bg-purple-900/10 p-4 text-sm text-slate-600 dark:text-slate-300">
+                  <p class="font-medium text-slate-800 dark:text-slate-200 mb-1">💬 You'll chat with the agent live.</p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">
+                    After creating this test, click <strong>Chat</strong> to open a live conversation, type your own messages, and end when you're done —
+                    Assure grades the whole conversation against the <strong>Goal</strong> and <strong>Final checks</strong> below (tools, sources, forbidden phrases, and ground-truth state).
+                  </p>
                 </div>
 
                 <!-- Simulated conversation config -->
@@ -217,7 +227,7 @@
                 </div>
 
                 <!-- Scripted conversation -->
-                <div v-else>
+                <div v-if="mode === 'single' || conversationMode === 'scripted'">
                   <div class="flex items-center justify-between mb-2">
                     <label class="text-sm font-medium text-slate-700 dark:text-slate-300">
                       {{ mode === 'single' ? 'User message' : 'Conversation script' }}
@@ -423,6 +433,7 @@ function turnPlaceholder(i) {
 async function save() {
   error.value = ''
   const simulated = mode.value === 'multi' && conversationMode.value === 'simulated'
+  const manual = mode.value === 'multi' && conversationMode.value === 'manual'
   const turns = form.turns
     .map((t) => ({ input: t.input.trim(), evals: t.evals }))
     .filter((t) => t.input)
@@ -433,6 +444,11 @@ async function save() {
   if (simulated) {
     if (!form.simPersona.trim()) {
       error.value = 'Describe the simulated user persona and goal.'
+      return
+    }
+  } else if (manual) {
+    if (!form.goal.trim() && !form.finalEvals.length) {
+      error.value = 'Add a Goal or at least one Final check — manual chats are graded on those.'
       return
     }
   } else if (!turns.length) {
@@ -510,7 +526,7 @@ async function save() {
       agent_id: agentId,
       environment_id: environmentId,
       name: form.name.trim(),
-      turns: simulated ? [] : turns,
+      turns: simulated || manual ? [] : turns,
       evals: finalEvals,
       initial_state: initialState,
     }
@@ -521,6 +537,7 @@ async function save() {
         first_message: form.simFirstMessage.trim(),
       }
     }
+    if (manual) payload.interactive = true
     const created = await assureApi.createAgentTestCase(payload)
     emit('created', created)
   } catch (e) {

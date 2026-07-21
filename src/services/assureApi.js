@@ -678,6 +678,30 @@ class AssureAPI {
     return this.request(`/agent-qa/groups/${encodeURIComponent(groupId)}/drift`)
   }
 
+  // Interactive (manual) chat
+  async startAgentChat(testCaseId) {
+    return this.request(`/agent-qa/test-cases/${encodeURIComponent(testCaseId)}/chat/start`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+  }
+
+  async agentChatTurn(runId, message) {
+    return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}/chat/turn`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+      timeoutMs: 130000, // browser agents can take a while per turn
+    })
+  }
+
+  async assessAgentChat(runId) {
+    return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}/chat/assess`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+      timeoutMs: 60000,
+    })
+  }
+
   async listAgentRunReviews(runId) {
     return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}/reviews`)
   }
