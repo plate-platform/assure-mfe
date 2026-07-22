@@ -96,7 +96,7 @@
               <!-- Actions -->
               <div class="flex items-center gap-2 px-4 py-2 border-t border-amber-200/60 dark:border-amber-900/40 bg-amber-50/60 dark:bg-amber-950/20">
                 <Button variant="success" size="sm" :loading="!!draftBusy[tc.id]" @click="approveDraft(tc)">Approve</Button>
-                <Button variant="secondary" size="sm" :disabled="!!draftBusy[tc.id]" @click="editDraft(tc)">Edit</Button>
+                <Button variant="secondary" size="sm" :disabled="!!draftBusy[tc.id]" @click="editCase(tc)">Edit</Button>
                 <Button variant="ghost" size="sm" :disabled="!!draftBusy[tc.id]" @click="discardDraft(tc)">Discard</Button>
                 <span class="text-[11px] text-slate-400 ml-auto">Generated · not runnable until approved</span>
               </div>
@@ -133,7 +133,11 @@
                 <Badge v-else-if="isInteractive(tc)" variant="purple">Manual 💬</Badge>
               </div>
               <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                <template v-if="isInteractive(tc)">live chat</template>
+                <template v-if="isInteractive(tc)">
+                  <template v-if="manualTurnLimit(tc) === 1">live chat · 1 message</template>
+                  <template v-else-if="manualTurnLimit(tc) > 1">live chat · up to {{ manualTurnLimit(tc) }} messages</template>
+                  <template v-else>live chat</template>
+                </template>
                 <template v-else-if="isSimulated(tc)">up to {{ tc.simulation.max_turns || 5 }} turns</template>
                 <template v-else-if="isMultiTurn(tc)">{{ tc.turns.length }} turns</template>
                 <template v-else>1 turn</template>
@@ -143,6 +147,15 @@
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <StatusBadge v-if="lastRunFor(tc.id)" :status="statusBadgeFor(lastRunFor(tc.id))" />
+              <Button
+                variant="ghost"
+                size="sm"
+                title="Edit this test case"
+                :disabled="!!executing[tc.id] || !!executingSuite[tc.id]"
+                @click="editCase(tc)"
+              >
+                <PencilSquareIcon class="h-3.5 w-3.5" />
+              </Button>
               <!-- Manual cases: chat live instead of batch run -->
               <Button
                 v-if="isInteractive(tc)"
@@ -290,6 +303,7 @@ import {
   ChatBubbleOvalLeftIcon,
   ChevronDownIcon,
   CircleStackIcon,
+  PencilSquareIcon,
   PlayIcon,
   PlusIcon,
   SparklesIcon,
@@ -313,6 +327,7 @@ import {
   isInteractive,
   isMultiTurn,
   isSimulated,
+  manualTurnLimit,
 } from './agentqa/display'
 
 const props = defineProps({
@@ -496,7 +511,10 @@ async function discardDraft(tc) {
   }
 }
 
-function editDraft(tc) {
+// Opens the wizard prefilled to edit an existing case — used by both the
+// draft review queue and the Edit button on active cases. The PUT is
+// content-only, so editing an approved case leaves its status unchanged.
+function editCase(tc) {
   editingCase.value = tc
   showCreate.value = true
 }

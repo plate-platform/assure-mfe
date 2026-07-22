@@ -162,33 +162,50 @@
                   </div>
                 </div>
 
-                <!-- Multi-turn: how is the conversation driven? -->
-                <div v-if="mode === 'multi'" class="grid grid-cols-3 gap-2">
-                  <button
-                    v-for="opt in [
-                      { key: 'scripted', label: 'Scripted', hint: 'You write each message' },
-                      { key: 'simulated', label: 'AI-simulated ✨', hint: 'An AI plays the user' },
-                      { key: 'manual', label: 'Manual 💬', hint: 'You chat live, then assess' },
-                    ]"
-                    :key="opt.key"
-                    type="button"
-                    class="rounded-lg border px-3 py-2 text-left transition-colors"
-                    :class="conversationMode === opt.key
-                      ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
-                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'"
-                    @click="conversationMode = opt.key"
-                  >
-                    <div class="text-sm font-medium text-slate-800 dark:text-slate-200">{{ opt.label }}</div>
-                    <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ opt.hint }}</div>
-                  </button>
+                <!-- How is the conversation driven? (both single- and multi-turn) -->
+                <div>
+                  <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    {{ mode === 'single' ? 'How do you send the message?' : 'How is the conversation driven?' }}
+                  </label>
+                  <div class="grid gap-2" :class="convModeOptions.length === 2 ? 'grid-cols-2' : 'grid-cols-3'">
+                    <button
+                      v-for="opt in convModeOptions"
+                      :key="opt.key"
+                      type="button"
+                      class="rounded-lg border px-3 py-2 text-left transition-colors"
+                      :class="conversationMode === opt.key
+                        ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'"
+                      @click="conversationMode = opt.key"
+                    >
+                      <div class="text-sm font-medium text-slate-800 dark:text-slate-200">{{ opt.label }}</div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400">{{ opt.hint }}</div>
+                    </button>
+                  </div>
                 </div>
 
                 <!-- Manual (interactive) conversation -->
-                <div v-if="mode === 'multi' && conversationMode === 'manual'" class="rounded-xl border border-dashed border-purple-300 dark:border-purple-700 bg-purple-50/40 dark:bg-purple-900/10 p-4 text-sm text-slate-600 dark:text-slate-300">
-                  <p class="font-medium text-slate-800 dark:text-slate-200 mb-1">💬 You'll chat with the agent live.</p>
-                  <p class="text-xs text-slate-500 dark:text-slate-400">
-                    After creating this test, click <strong>Chat</strong> to open a live conversation, type your own messages, and end when you're done —
-                    Assure grades the whole conversation against the <strong>Goal</strong> and <strong>Final checks</strong> below (tools, sources, forbidden phrases, and ground-truth state).
+                <div v-if="conversationMode === 'manual'" class="rounded-xl border border-dashed border-purple-300 dark:border-purple-700 bg-purple-50/40 dark:bg-purple-900/10 p-4 space-y-3">
+                  <div>
+                    <p class="font-medium text-slate-800 dark:text-slate-200 mb-1">💬 You'll chat with the agent live.</p>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">
+                      After creating this test, click <strong>Chat</strong> to open a live conversation, type your own messages, and end when you're done —
+                      Assure grades the whole conversation against the <strong>Goal</strong> and <strong>Final checks</strong> below (tools, sources, forbidden phrases, and ground-truth state).
+                    </p>
+                  </div>
+                  <div v-if="mode === 'multi'" class="flex items-end gap-3">
+                    <div>
+                      <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Messages you can send</label>
+                      <input
+                        v-model.number="form.manualMaxTurns"
+                        type="number" min="2" max="12"
+                        class="w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
+                      />
+                    </div>
+                    <p class="text-[11px] text-slate-400 pb-2.5">The live chat locks after this many messages (2–12). You can End &amp; assess sooner.</p>
+                  </div>
+                  <p v-else class="text-[11px] text-slate-500 dark:text-slate-400">
+                    <strong>Single-Turn:</strong> you'll send exactly <strong>one</strong> message, then assess.
                   </p>
                 </div>
 
@@ -227,7 +244,7 @@
                 </div>
 
                 <!-- Scripted conversation -->
-                <div v-if="mode === 'single' || conversationMode === 'scripted'">
+                <div v-if="conversationMode === 'scripted'">
                   <div class="flex items-center justify-between mb-2">
                     <label class="text-sm font-medium text-slate-700 dark:text-slate-300">
                       {{ mode === 'single' ? 'User message' : 'Conversation script' }}
@@ -382,6 +399,21 @@ const modeOptions = [
   },
 ]
 
+// How the conversation is driven — Simulated is multi-turn only; Manual and
+// Scripted apply to both. Single-turn Manual sends exactly one message.
+const convModeOptions = computed(() => {
+  const scripted = { key: 'scripted', label: 'Scripted', hint: mode.value === 'single' ? 'You pre-write the message' : 'You write each message' }
+  const manual = { key: 'manual', label: 'Manual 💬', hint: 'You chat live, then assess' }
+  if (mode.value === 'single') return [scripted, manual]
+  return [scripted, { key: 'simulated', label: 'AI-simulated ✨', hint: 'An AI plays the user' }, manual]
+})
+
+// Simulated is invalid for single-turn — coerce back to scripted if the user
+// flips Multi → Single while it was selected.
+watch(mode, (m) => {
+  if (m === 'single' && conversationMode.value === 'simulated') conversationMode.value = 'scripted'
+})
+
 const form = reactive({
   name: '',
   goal: '',
@@ -393,6 +425,7 @@ const form = reactive({
   simPersona: '',
   simMaxTurns: 5,
   simFirstMessage: '',
+  manualMaxTurns: 6,
 })
 
 // Reset to a fresh create, or prefill from an existing case for editing,
@@ -415,7 +448,7 @@ function resetForm() {
   Object.assign(form, {
     name: '', goal: '', agentId: '', environmentId: '',
     turns: [{ input: '', evals: [] }], finalEvals: [], initialState: [],
-    simPersona: '', simMaxTurns: 5, simFirstMessage: '',
+    simPersona: '', simMaxTurns: 5, simFirstMessage: '', manualMaxTurns: 6,
   })
 }
 
@@ -430,6 +463,7 @@ function prefillFromEdit(tc) {
   form.simPersona = ''
   form.simMaxTurns = 5
   form.simFirstMessage = ''
+  form.manualMaxTurns = 6
   form.turns = [{ input: '', evals: [] }]
 
   if (tc.simulation) {
@@ -439,8 +473,10 @@ function prefillFromEdit(tc) {
     form.simMaxTurns = tc.simulation.max_turns || 5
     form.simFirstMessage = tc.simulation.first_message || ''
   } else if (tc.interactive) {
-    mode.value = 'multi'
+    // 1 = single-turn manual; >1 = multi-turn with that message budget.
+    mode.value = (tc.max_turns || 0) > 1 ? 'multi' : 'single'
     conversationMode.value = 'manual'
+    form.manualMaxTurns = (tc.max_turns || 0) > 1 ? tc.max_turns : 6
   } else {
     const turns = (tc.turns || []).map((t) => ({ input: t.input, evals: (t.evals || []).map((e) => JSON.parse(JSON.stringify(e))) }))
     form.turns = turns.length ? turns : [{ input: '', evals: [] }]
@@ -491,7 +527,9 @@ function turnPlaceholder(i) {
 async function save() {
   error.value = ''
   const simulated = mode.value === 'multi' && conversationMode.value === 'simulated'
-  const manual = mode.value === 'multi' && conversationMode.value === 'manual'
+  const manual = conversationMode.value === 'manual'
+  // Manual message budget: single-turn = 1, multi-turn = the configured cap.
+  const manualMaxTurns = manual ? (mode.value === 'single' ? 1 : Math.max(2, Math.min(12, Number(form.manualMaxTurns) || 6))) : 0
   const turns = form.turns
     .map((t) => ({ input: t.input.trim(), evals: t.evals }))
     .filter((t) => t.input)
@@ -595,7 +633,10 @@ async function save() {
         first_message: form.simFirstMessage.trim(),
       }
     }
-    if (manual) payload.interactive = true
+    if (manual) {
+      payload.interactive = true
+      payload.max_turns = manualMaxTurns
+    }
 
     if (isEdit.value) {
       // Content-only update — preserve category/tags/interactive; approval

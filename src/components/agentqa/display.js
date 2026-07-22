@@ -110,7 +110,18 @@ export function prettyJSON(value) {
 }
 
 export function isMultiTurn(testCase) {
-  return !!testCase?.simulation || (testCase?.turns?.length || 0) > 1
+  return !!testCase?.simulation
+    || (testCase?.turns?.length || 0) > 1
+    // Manual cases have no turns/simulation to count — a budget > 1 message is
+    // what makes them multi-turn.
+    || (!!testCase?.interactive && (testCase?.max_turns || 0) > 1)
+}
+
+// manualTurnLimit is the user-message budget for a manual case (0 = unlimited,
+// for legacy cases created before the budget existed).
+export function manualTurnLimit(testCase) {
+  if (!testCase?.interactive) return 0
+  return testCase?.max_turns || 0
 }
 
 export function isSimulated(testCase) {
