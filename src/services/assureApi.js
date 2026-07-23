@@ -649,6 +649,18 @@ class AssureAPI {
     return this.request(`/agent-qa/test-cases/${encodeURIComponent(id)}/archive`, { method: 'POST', body: '{}' })
   }
 
+  async deleteAgentTestCase(id) {
+    return this.request(`/agent-qa/test-cases/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  }
+
+  async deleteAgentRun(id) {
+    return this.request(`/agent-qa/runs/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  }
+
+  async clearAgentRuns(projectId) {
+    return this.request(`/agent-qa/runs?project_id=${encodeURIComponent(projectId)}`, { method: 'DELETE' })
+  }
+
   async generateAgentTests(data) {
     return this.request('/agent-qa/test-cases/generate', { method: 'POST', body: JSON.stringify(data) })
   }

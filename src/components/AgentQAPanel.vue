@@ -107,7 +107,7 @@
         <!-- Active test cases -->
         <div class="space-y-2">
           <div
-            v-for="tc in activeCases"
+            v-for="tc in pagedCases"
             :key="tc.id"
             class="flex items-center gap-3 rounded-xl border px-4 py-3 transition-colors"
             :class="tc.id === highlightCaseId
@@ -147,15 +147,6 @@
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <StatusBadge v-if="lastRunFor(tc.id)" :status="statusBadgeFor(lastRunFor(tc.id))" />
-              <Button
-                variant="ghost"
-                size="sm"
-                title="Edit this test case"
-                :disabled="!!executing[tc.id] || !!executingSuite[tc.id]"
-                @click="editCase(tc)"
-              >
-                <PencilSquareIcon class="h-3.5 w-3.5" />
-              </Button>
               <!-- Manual cases: chat live instead of batch run -->
               <Button
                 v-if="isInteractive(tc)"
@@ -189,6 +180,60 @@
                 ×3
               </Button>
               </template>
+              <!-- Overflow: edit / delete -->
+              <Menu as="div" class="relative">
+                <MenuButton
+                  class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                  title="More actions"
+                >
+                  <EllipsisHorizontalIcon class="h-5 w-5" />
+                </MenuButton>
+                <MenuItems class="absolute right-0 z-20 mt-1 w-40 origin-top-right rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 py-1 shadow-lg focus:outline-none">
+                  <MenuItem v-slot="{ active }">
+                    <button
+                      type="button"
+                      class="flex w-full items-center gap-2 px-3 py-1.5 text-sm text-slate-700 dark:text-slate-200"
+                      :class="active ? 'bg-slate-100 dark:bg-slate-700' : ''"
+                      @click="editCase(tc)"
+                    >
+                      <PencilSquareIcon class="h-4 w-4" /> Edit
+                    </button>
+                  </MenuItem>
+                  <MenuItem v-slot="{ active }">
+                    <button
+                      type="button"
+                      class="flex w-full items-center gap-2 px-3 py-1.5 text-sm text-red-600 dark:text-red-400"
+                      :class="active ? 'bg-red-50 dark:bg-red-900/20' : ''"
+                      @click="askDeleteCase(tc)"
+                    >
+                      <TrashIcon class="h-4 w-4" /> Delete
+                    </button>
+                  </MenuItem>
+                </MenuItems>
+              </Menu>
+            </div>
+          </div>
+
+          <!-- Test-case pagination -->
+          <div v-if="casesTotalPages > 1" class="flex items-center justify-end gap-3 pt-1 text-xs text-slate-500 dark:text-slate-400">
+            <span>Page {{ casesPage }} of {{ casesTotalPages }}</span>
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-700"
+                :disabled="casesPage === 1"
+                @click="casesPage--"
+              >
+                <ChevronLeftIcon class="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                class="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-700"
+                :disabled="casesPage === casesTotalPages"
+                @click="casesPage++"
+              >
+                <ChevronRightIcon class="h-4 w-4" />
+              </button>
             </div>
           </div>
         </div>
@@ -212,10 +257,19 @@
 
         <!-- Runs -->
         <div v-if="runs.length" class="mt-6">
-          <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Recent runs</h3>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-400">Recent runs · {{ runs.length }}</h3>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+              @click="confirmClearRuns = true"
+            >
+              <TrashIcon class="h-3.5 w-3.5" /> Clear runs
+            </button>
+          </div>
           <div class="space-y-2">
             <div
-              v-for="run in runs"
+              v-for="run in pagedRuns"
               :key="run.id"
               class="rounded-xl border overflow-hidden transition-colors"
               :class="expanded[run.id]
@@ -256,9 +310,56 @@
               </div>
             </div>
           </div>
+
+          <!-- Runs pagination -->
+          <div v-if="runsTotalPages > 1" class="flex items-center justify-end gap-3 pt-2 text-xs text-slate-500 dark:text-slate-400">
+            <span>Page {{ runsPage }} of {{ runsTotalPages }}</span>
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-700"
+                :disabled="runsPage === 1"
+                @click="runsPage--"
+              >
+                <ChevronLeftIcon class="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                class="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-700"
+                :disabled="runsPage === runsTotalPages"
+                @click="runsPage++"
+              >
+                <ChevronRightIcon class="h-4 w-4" />
+              </button>
+            </div>
+          </div>
         </div>
       </template>
     </div>
+
+    <!-- Delete test case confirmation -->
+    <ConfirmationModal
+      :show="!!confirmDeleteCase"
+      type="danger"
+      title="Delete test case?"
+      :message="confirmDeleteCase ? `“${confirmDeleteCase.name}” and its run history will be permanently deleted. This cannot be undone.` : ''"
+      confirm-text="Delete"
+      :loading="mutating"
+      @close="confirmDeleteCase = null"
+      @confirm="doDeleteCase"
+    />
+
+    <!-- Clear runs confirmation -->
+    <ConfirmationModal
+      :show="confirmClearRuns"
+      type="danger"
+      title="Clear all run history?"
+      :message="`All ${runs.length} run${runs.length === 1 ? '' : 's'} and their suite distributions will be deleted for this project. Test cases are kept.`"
+      confirm-text="Clear runs"
+      :loading="mutating"
+      @close="confirmClearRuns = false"
+      @confirm="doClearRuns"
+    />
 
     <!-- Creation wizard -->
     <AgentTestCaseModal
@@ -295,20 +396,25 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue'
 import {
   ArrowPathIcon,
   BeakerIcon,
   ChatBubbleLeftRightIcon,
   ChatBubbleOvalLeftIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CircleStackIcon,
+  EllipsisHorizontalIcon,
   PencilSquareIcon,
   PlayIcon,
   PlusIcon,
   SparklesIcon,
+  TrashIcon,
 } from '@heroicons/vue/24/outline'
-import { Badge, Button, Card, EmptyState, StatusBadge } from '@/components/common'
+import { Badge, Button, Card, ConfirmationModal, EmptyState, StatusBadge } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
 import AgentChatModal from './agentqa/AgentChatModal.vue'
 import AgentGenerateTestsModal from './agentqa/AgentGenerateTestsModal.vue'
@@ -360,6 +466,53 @@ const pollTimers = {}
 // Drafts (generated, awaiting review) vs active (runnable) cases.
 const draftCases = computed(() => testCases.value.filter(isDraft))
 const activeCases = computed(() => testCases.value.filter((tc) => !isDraft(tc)))
+
+// ── Pagination (client-side; cases/runs are already loaded) ──
+const casesPerPage = 6
+const runsPerPage = 5
+const casesPage = ref(1)
+const runsPage = ref(1)
+const casesTotalPages = computed(() => Math.max(1, Math.ceil(activeCases.value.length / casesPerPage)))
+const runsTotalPages = computed(() => Math.max(1, Math.ceil(runs.value.length / runsPerPage)))
+const pagedCases = computed(() => activeCases.value.slice((casesPage.value - 1) * casesPerPage, casesPage.value * casesPerPage))
+const pagedRuns = computed(() => runs.value.slice((runsPage.value - 1) * runsPerPage, runsPage.value * runsPerPage))
+// Clamp the current page when a list shrinks (delete / clear / refresh).
+watch(casesTotalPages, (n) => { if (casesPage.value > n) casesPage.value = n })
+watch(runsTotalPages, (n) => { if (runsPage.value > n) runsPage.value = n })
+
+// ── Destructive actions ──
+const confirmDeleteCase = ref(null) // the test case pending deletion
+const confirmClearRuns = ref(false)
+const mutating = ref(false)
+
+function askDeleteCase(tc) {
+  confirmDeleteCase.value = tc
+}
+async function doDeleteCase() {
+  if (!confirmDeleteCase.value) return
+  mutating.value = true
+  try {
+    await assureApi.deleteAgentTestCase(confirmDeleteCase.value.id)
+    confirmDeleteCase.value = null
+    await refresh()
+  } catch (e) {
+    console.error('Delete test case failed:', e)
+  } finally {
+    mutating.value = false
+  }
+}
+async function doClearRuns() {
+  mutating.value = true
+  try {
+    await assureApi.clearAgentRuns(props.projectId)
+    confirmClearRuns.value = false
+    await refresh()
+  } catch (e) {
+    console.error('Clear runs failed:', e)
+  } finally {
+    mutating.value = false
+  }
+}
 
 onMounted(refresh)
 onBeforeUnmount(() => Object.values(pollTimers).forEach(clearInterval))
