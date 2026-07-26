@@ -688,6 +688,10 @@ class AssureAPI {
     return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}`)
   }
 
+  async stopAgentRun(runId) {
+    return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}/stop`, { method: 'POST', body: '{}' })
+  }
+
   async executeAgentSuite(testCaseId, samples = 3) {
     return this.request(`/agent-qa/test-cases/${encodeURIComponent(testCaseId)}/execute-suite`, {
       method: 'POST',

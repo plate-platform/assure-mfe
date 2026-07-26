@@ -168,6 +168,16 @@
                 {{ executing[tc.id] ? 'Running…' : 'Run' }}
               </Button>
               <Button
+                v-if="executing[tc.id] && runningRunId[tc.id]"
+                variant="danger"
+                size="sm"
+                title="Stop this run"
+                @click="stopRun(tc)"
+              >
+                <StopIcon class="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                v-else
                 variant="ghost"
                 size="sm"
                 :loading="!!executingSuite[tc.id]"
@@ -392,6 +402,16 @@
       @close="chatCase = null"
       @assessed="refresh"
     />
+
+    <!-- Live run view (streams a scripted/simulated run; Stop to cancel) -->
+    <AgentLiveRunModal
+      v-if="liveRun"
+      :show="!!liveRun"
+      :run-id="liveRun.runId"
+      :test-case="liveRun.tc"
+      @done="onLiveDone"
+      @close="onLiveClose"
+    />
   </Card>
 </template>
 
@@ -412,6 +432,7 @@ import {
   PlayIcon,
   PlusIcon,
   SparklesIcon,
+  StopIcon,
   TrashIcon,
 } from '@heroicons/vue/24/outline'
 import { Badge, Button, Card, ConfirmationModal, EmptyState, StatusBadge } from '@/components/common'
@@ -419,6 +440,7 @@ import { assureApi } from '@/services/assureApi'
 import AgentChatModal from './agentqa/AgentChatModal.vue'
 import AgentGenerateTestsModal from './agentqa/AgentGenerateTestsModal.vue'
 import AgentGroupCard from './agentqa/AgentGroupCard.vue'
+import AgentLiveRunModal from './agentqa/AgentLiveRunModal.vue'
 import AgentRunDetail from './agentqa/AgentRunDetail.vue'
 import AgentTestCaseModal from './agentqa/AgentTestCaseModal.vue'
 import {
@@ -461,6 +483,8 @@ const expandedDraft = reactive({})
 const draftBusy = reactive({})
 const executing = reactive({})
 const executingSuite = reactive({})
+const runningRunId = reactive({}) // tc.id -> in-flight run id (for stop / background poll)
+const liveRun = ref(null) // { runId, tc } — drives the live run modal
 const pollTimers = {}
 
 // Drafts (generated, awaiting review) vs active (runnable) cases.
@@ -553,10 +577,41 @@ async function execute(tc) {
   executing[tc.id] = true
   try {
     const res = await assureApi.executeAgentTestCase(tc.id)
-    pollRun(res.run_id, tc.id)
+    runningRunId[tc.id] = res.run_id
+    // Open the live view — it streams the conversation and owns the poll while
+    // open. If the user closes it mid-run, we fall back to a background poll.
+    liveRun.value = { runId: res.run_id, tc }
   } catch (e) {
     console.error('Agent QA execute failed:', e)
     executing[tc.id] = false
+  }
+}
+
+// The live run finished — clear the row's running state and refresh the lists
+// (the modal stays open showing the verdict until the user closes it).
+function onLiveDone() {
+  const tc = liveRun.value?.tc
+  if (tc) {
+    executing[tc.id] = false
+    delete runningRunId[tc.id]
+  }
+  refresh()
+}
+// Closing the modal: if the run is still going ("run in background"), keep
+// tracking it so the row updates when it finishes.
+function onLiveClose() {
+  const info = liveRun.value
+  liveRun.value = null
+  if (info?.tc && executing[info.tc.id] && info.runId) pollRun(info.runId, info.tc.id)
+}
+// Stop an in-flight run from the row (e.g. one left running in the background).
+async function stopRun(tc) {
+  const id = runningRunId[tc.id]
+  if (!id) return
+  try {
+    await assureApi.stopAgentRun(id)
+  } catch (e) {
+    console.error('Stop run failed:', e)
   }
 }
 
@@ -597,6 +652,7 @@ function pollRun(runId, tcId) {
         clearInterval(pollTimers[runId])
         delete pollTimers[runId]
         executing[tcId] = false
+        delete runningRunId[tcId]
         expanded[runId] = true
         await refresh()
       }
