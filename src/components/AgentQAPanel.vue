@@ -411,6 +411,25 @@
       @done="onLiveDone"
       @close="onLiveClose"
     />
+
+    <!-- Ask Assure — QA copilot (capability-gated) -->
+    <button
+      v-if="assistantAvailable && !showAssistant"
+      type="button"
+      class="fixed bottom-6 right-6 z-50 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-purple-600 to-blue-600 text-white px-4 py-3 shadow-lg hover:shadow-xl transition-shadow"
+      title="Ask Assure — QA copilot"
+      @click="showAssistant = true"
+    >
+      <SparklesIcon class="h-5 w-5" /> <span class="text-sm font-medium">Ask Assure</span>
+    </button>
+    <AgentAssistantPanel
+      :show="showAssistant"
+      :project-id="projectId"
+      :agents="agents"
+      :environments="environments"
+      @close="showAssistant = false"
+      @created="refresh"
+    />
   </Card>
 </template>
 
@@ -438,6 +457,7 @@ import {
 import { Badge, Button, Card, ConfirmationModal, EmptyState, StatusBadge } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
 import AgentChatModal from './agentqa/AgentChatModal.vue'
+import AgentAssistantPanel from './agentqa/AgentAssistantPanel.vue'
 import AgentGenerateTestsModal from './agentqa/AgentGenerateTestsModal.vue'
 import AgentGroupCard from './agentqa/AgentGroupCard.vue'
 import AgentLiveRunModal from './agentqa/AgentLiveRunModal.vue'
@@ -486,6 +506,8 @@ const executingSuite = reactive({})
 const runningRunId = reactive({}) // tc.id -> in-flight run id (for stop / background poll)
 const liveRun = ref(null) // { runId, tc } — drives the live run modal
 const justFinishedGroupId = ref('') // the Drift check whose report should auto-open
+const showAssistant = ref(false)
+const assistantAvailable = ref(false)
 const pollTimers = {}
 
 // Drafts (generated, awaiting review) vs active (runnable) cases.
@@ -539,7 +561,15 @@ async function doClearRuns() {
   }
 }
 
-onMounted(refresh)
+onMounted(async () => {
+  refresh()
+  try {
+    const cap = await assureApi.assistantCapability()
+    assistantAvailable.value = !!cap.available
+  } catch {
+    assistantAvailable.value = false
+  }
+})
 onBeforeUnmount(() => Object.values(pollTimers).forEach(clearInterval))
 
 async function refresh() {

@@ -692,6 +692,24 @@ class AssureAPI {
     return this.request(`/agent-qa/runs/${encodeURIComponent(runId)}/stop`, { method: 'POST', body: '{}' })
   }
 
+  async assistantCapability() {
+    return this.request('/agent-qa/assistant/capability')
+  }
+
+  async askAssistant({ projectId, focusAgentId, focusEnvironmentId, messages }) {
+    return this.request('/agent-qa/assistant', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, focus_agent_id: focusAgentId, focus_environment_id: focusEnvironmentId || '', messages }),
+    })
+  }
+
+  async createDraftTestCase({ projectId, agentId, environmentId, proposal, originProposalReference }) {
+    return this.request('/agent-qa/tests/draft', {
+      method: 'POST',
+      body: JSON.stringify({ project_id: projectId, agent_id: agentId, environment_id: environmentId, proposal, origin_proposal_reference: originProposalReference || '' }),
+    })
+  }
+
   async executeAgentSuite(testCaseId, samples = 3) {
     return this.request(`/agent-qa/test-cases/${encodeURIComponent(testCaseId)}/execute-suite`, {
       method: 'POST',
