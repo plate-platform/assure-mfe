@@ -182,12 +182,10 @@
                 size="sm"
                 :loading="!!executingSuite[tc.id]"
                 :disabled="!!executing[tc.id] || !!executingSuite[tc.id]"
-                :title="isSimulated(tc)
-                  ? 'Run 3 independent AI-simulated conversations — pass^3 shows whether the agent holds its line across repeated attacks'
-                  : 'Run a 3-sample suite — agents are stochastic, so a distribution is more trustworthy than one run'"
+                title="Test run × 3 — compares this run's distribution against the approved baseline to catch drift"
                 @click="executeSuite(tc)"
               >
-                ×3
+                <ArrowTrendingUpIcon v-if="!executingSuite[tc.id]" class="h-3.5 w-3.5 mr-1" /> Drift check
               </Button>
               </template>
               <!-- Overflow: edit / delete -->
@@ -260,6 +258,7 @@
               :group="group"
               :case-name="caseName(group.test_case_id)"
               :simulated="isSimulated(caseFor(group.test_case_id))"
+              :default-expanded="group.id === justFinishedGroupId"
               @refresh="refresh"
             />
           </div>
@@ -420,6 +419,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue'
 import {
   ArrowPathIcon,
+  ArrowTrendingUpIcon,
   BeakerIcon,
   ChatBubbleLeftRightIcon,
   ChatBubbleOvalLeftIcon,
@@ -485,6 +485,7 @@ const executing = reactive({})
 const executingSuite = reactive({})
 const runningRunId = reactive({}) // tc.id -> in-flight run id (for stop / background poll)
 const liveRun = ref(null) // { runId, tc } — drives the live run modal
+const justFinishedGroupId = ref('') // the Drift check whose report should auto-open
 const pollTimers = {}
 
 // Drafts (generated, awaiting review) vs active (runnable) cases.
@@ -634,6 +635,7 @@ function pollGroup(groupId, tcId) {
         clearInterval(pollTimers[groupId])
         delete pollTimers[groupId]
         executingSuite[tcId] = false
+        justFinishedGroupId.value = groupId // open its drift report on refresh
         await refresh()
       }
     } catch {

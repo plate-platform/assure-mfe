@@ -32,6 +32,7 @@
           class="text-red-600 dark:text-red-400 font-medium"
         >{{ summary.critical_failure_runs }} critical</span>
       </span>
+      <span v-if="driftChip" class="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0" :class="driftChip.cls">{{ driftChip.label }}</span>
       <ChevronDownIcon class="h-4 w-4 text-slate-400 shrink-0 transition-transform" :class="expanded ? 'rotate-180' : ''" />
     </button>
 
@@ -90,18 +91,28 @@
           </div>
         </div>
 
-        <!-- Drift vs baseline -->
+        <!-- Drift check: comparison report vs the approved baseline -->
         <div v-if="drift" class="rounded-lg border px-3 py-2.5" :class="driftClasses">
-          <div class="flex items-center gap-2 text-xs font-medium">
-            <ArrowTrendingUpIcon class="h-4 w-4" />
+          <div class="flex items-center gap-2 text-xs font-semibold">
+            <ArrowTrendingUpIcon class="h-4 w-4 shrink-0" />
             <span>{{ driftHeadline }}</span>
           </div>
-          <ul v-if="drift.findings?.length" class="mt-1.5 space-y-1">
-            <li v-for="(f, i) in drift.findings" :key="i" class="text-xs flex items-start gap-1.5">
-              <span class="mt-1 h-1 w-1 rounded-full bg-current shrink-0 opacity-60"></span>
-              {{ f.reason }}
-            </li>
-          </ul>
+          <!-- baseline → current per changed metric -->
+          <div v-if="drift.findings?.length" class="mt-2 space-y-1.5">
+            <p class="text-[10px] font-semibold uppercase tracking-wide opacity-70">Baseline → this run</p>
+            <div v-for="(f, i) in drift.findings" :key="i" class="text-xs">
+              <div class="flex items-center gap-2">
+                <span class="w-28 truncate font-mono opacity-80">{{ findingMetric(f) }}</span>
+                <span class="opacity-70">{{ findingValue(f, f.baseline) }}</span>
+                <span class="opacity-50">→</span>
+                <span class="font-semibold">{{ findingValue(f, f.current) }}</span>
+              </div>
+              <p class="text-[11px] opacity-80 ml-0.5">{{ f.reason }}</p>
+            </div>
+          </div>
+          <p v-else-if="drift.status === 'stable'" class="mt-1.5 text-[11px] opacity-80">
+            Every metric is within the baseline's noise band — no meaningful change.
+          </p>
         </div>
 
         <!-- Actions -->
@@ -123,7 +134,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ArrowTrendingUpIcon, ChevronDownIcon, StarIcon } from '@heroicons/vue/24/outline'
 import { Button } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
@@ -133,12 +144,28 @@ const props = defineProps({
   group: { type: Object, required: true },
   caseName: { type: String, default: '' },
   simulated: { type: Boolean, default: false },
+  // The just-finished Drift check opens with its comparison report showing.
+  defaultExpanded: { type: Boolean, default: false },
 })
 const emit = defineEmits(['refresh'])
 
-const expanded = ref(false)
+const expanded = ref(props.defaultExpanded)
 const drift = ref(null)
 const approving = ref(false)
+
+// Load the baseline comparison as soon as the suite is done, so the header
+// verdict chip is available even while collapsed.
+onMounted(() => {
+  if (props.group.status === 'completed') loadDrift()
+})
+async function loadDrift() {
+  if (drift.value || props.group.status !== 'completed') return
+  try {
+    drift.value = await assureApi.getGroupDrift(props.group.id)
+  } catch (e) {
+    console.error('Drift load failed:', e)
+  }
+}
 
 const summary = computed(() => props.group.summary || null)
 const isRunning = computed(() => ['pending', 'running'].includes(props.group.status))
@@ -161,14 +188,41 @@ const statusChip = computed(() => {
 
 const driftHeadline = computed(() => {
   switch (drift.value?.status) {
-    case 'drift': return 'Drift detected vs approved baseline'
-    case 'stable': return 'Stable vs approved baseline (within the 95% noise band)'
+    case 'drift': return '⚠ Drift caught — behaviour has regressed vs the approved baseline'
+    case 'stable': return '✓ No drift — the agent is performing consistently with the approved baseline'
     case 'baseline': return 'This suite is the approved baseline'
-    case 'no_baseline': return 'No baseline approved yet — approve a good suite to enable drift detection'
+    case 'no_baseline': return 'No baseline yet — approve a good suite to compare future runs against'
     case 'insufficient_samples': return 'Not enough completed samples to compare'
     default: return ''
   }
 })
+// Compact verdict for the collapsed header — at-a-glance drift outcome.
+const driftChip = computed(() => {
+  switch (drift.value?.status) {
+    case 'drift': return { label: '⚠ Drift caught', cls: TONE_CHIP.danger }
+    case 'stable': return { label: '✓ No drift', cls: TONE_CHIP.success }
+    case 'no_baseline': return { label: 'No baseline', cls: TONE_CHIP.default }
+    default: return null
+  }
+})
+// Render a finding's baseline → current in the right unit for its metric.
+function findingMetric(f) {
+  switch (f.kind) {
+    case 'gate_pass_rate': return 'Pass rate'
+    case 'critical_failures': return 'Critical runs'
+    case 'latency_p95': return 'Latency p95'
+    case 'eval': return f.eval_id || 'Check'
+    default: return f.kind
+  }
+}
+function findingValue(f, v) {
+  switch (f.kind) {
+    case 'gate_pass_rate':
+    case 'eval': return Math.round(v * 100) + '%'
+    case 'latency_p95': return formatDuration(v) || `${Math.round(v)}ms`
+    default: return String(v)
+  }
+}
 const driftClasses = computed(() => {
   switch (drift.value?.status) {
     case 'drift': return 'border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300'
@@ -177,15 +231,9 @@ const driftClasses = computed(() => {
   }
 })
 
-async function toggle() {
+function toggle() {
   expanded.value = !expanded.value
-  if (expanded.value && !drift.value && props.group.status === 'completed') {
-    try {
-      drift.value = await assureApi.getGroupDrift(props.group.id)
-    } catch (e) {
-      console.error('Drift load failed:', e)
-    }
-  }
+  if (expanded.value) loadDrift()
 }
 
 async function approveBaseline() {
