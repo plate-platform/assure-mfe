@@ -23,6 +23,9 @@
           <Button variant="ghost" size="sm" :disabled="loading || !available" @click="refresh">
             <ArrowPathIcon class="h-4 w-4" :class="loading ? 'animate-spin' : ''" />
           </Button>
+          <Button variant="ghost" size="sm" :disabled="!available" title="Ask Plate about Agent QA — explains checks, personas, gating, and drift" @click="askAboutAgentQA">
+            <ChatBubbleLeftRightIcon class="h-4 w-4 mr-1" /> Ask Plate
+          </Button>
           <Button variant="secondary" size="sm" :disabled="!available || !agents.length" title="Generate draft tests with AI" @click="showGenerate = true">
             <SparklesIcon class="h-4 w-4 mr-1" /> Generate
           </Button>
@@ -412,24 +415,6 @@
       @close="onLiveClose"
     />
 
-    <!-- Ask Assure — QA copilot (capability-gated) -->
-    <button
-      v-if="assistantAvailable && !showAssistant"
-      type="button"
-      class="fixed bottom-6 right-6 z-50 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-purple-600 to-blue-600 text-white px-4 py-3 shadow-lg hover:shadow-xl transition-shadow"
-      title="Ask Assure — QA copilot"
-      @click="showAssistant = true"
-    >
-      <SparklesIcon class="h-5 w-5" /> <span class="text-sm font-medium">Ask Assure</span>
-    </button>
-    <AgentAssistantPanel
-      :show="showAssistant"
-      :project-id="projectId"
-      :agents="agents"
-      :environments="environments"
-      @close="showAssistant = false"
-      @created="refresh"
-    />
   </Card>
 </template>
 
@@ -456,8 +441,8 @@ import {
 } from '@heroicons/vue/24/outline'
 import { Badge, Button, Card, ConfirmationModal, EmptyState, StatusBadge } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
+import { askPlate, clearAssistantContext, publishAssistantContext } from '@/services/plateAssistant'
 import AgentChatModal from './agentqa/AgentChatModal.vue'
-import AgentAssistantPanel from './agentqa/AgentAssistantPanel.vue'
 import AgentGenerateTestsModal from './agentqa/AgentGenerateTestsModal.vue'
 import AgentGroupCard from './agentqa/AgentGroupCard.vue'
 import AgentLiveRunModal from './agentqa/AgentLiveRunModal.vue'
@@ -506,8 +491,6 @@ const executingSuite = reactive({})
 const runningRunId = reactive({}) // tc.id -> in-flight run id (for stop / background poll)
 const liveRun = ref(null) // { runId, tc } — drives the live run modal
 const justFinishedGroupId = ref('') // the Drift check whose report should auto-open
-const showAssistant = ref(false)
-const assistantAvailable = ref(false)
 const pollTimers = {}
 
 // Drafts (generated, awaiting review) vs active (runnable) cases.
@@ -561,16 +544,59 @@ async function doClearRuns() {
   }
 }
 
-onMounted(async () => {
+onMounted(() => {
   refresh()
-  try {
-    const cap = await assureApi.assistantCapability()
-    assistantAvailable.value = !!cap.available
-  } catch {
-    assistantAvailable.value = false
-  }
 })
-onBeforeUnmount(() => Object.values(pollTimers).forEach(clearInterval))
+onBeforeUnmount(() => {
+  Object.values(pollTimers).forEach(clearInterval)
+  clearAssistantContext()
+})
+
+// ── Ask Plate integration ──
+// The Assure MFE runs in a shell iframe. Rather than ship a second assistant,
+// we publish what the QA user is looking at to the global "Ask Plate" panel
+// (chat-mfe → ai-chat-api), so it can explain checks / suggest personas /
+// reason about drift with real context. Re-published on every refresh().
+function publishQAContext() {
+  if (!available.value) return
+  const agentSnap = (agents.value || []).slice(0, 12).map((a) => ({
+    name: a.name,
+    description: typeof a.description === 'string' ? a.description.slice(0, 240) : undefined,
+    tools: Array.isArray(a.tools) ? a.tools.map((t) => t?.name || t).filter(Boolean).slice(0, 20) : undefined,
+  }))
+  const envSnap = (environments.value || []).slice(0, 12).map((e) => ({ name: e.name, type: e.type }))
+  publishAssistantContext({
+    scope: 'agent-qa',
+    entity: 'Agent QA',
+    route: '/assure',
+    data: {
+      feature: 'Agent QA — QA testing of AI agents (conversation tests with tool, state, and safety checks)',
+      project_id: props.projectId,
+      agents: agentSnap,
+      environments: envSnap,
+      counts: {
+        agents: agents.value?.length || 0,
+        environments: environments.value?.length || 0,
+        test_cases: testCases.value?.length || 0,
+        drafts: draftCases.value?.length || 0,
+        active_cases: activeCases.value?.length || 0,
+        runs: runs.value?.length || 0,
+        drift_checks: groups.value?.length || 0,
+      },
+    },
+  })
+}
+
+// Open the global Ask Plate panel seeded with a QA-oriented prompt. Opens the
+// one shared assistant (not a second one) — context is already published.
+function askAboutAgentQA() {
+  publishQAContext()
+  const agentNamesList = (agents.value || []).map((a) => a.name).filter(Boolean).slice(0, 5).join(', ')
+  const seed = agentNamesList
+    ? `I'm on the Agent QA (Agent Testing) page in Plate Assure. Help me design tests for these agents: ${agentNamesList}. What checks and personas would you suggest, and how is pass/fail decided?`
+    : `I'm on the Agent QA (Agent Testing) page in Plate Assure. Explain how agent tests work here — the checks, personas, gating/veto, and drift checks.`
+  askPlate(seed, { autoSubmit: false })
+}
 
 async function refresh() {
   loading.value = true
@@ -590,6 +616,7 @@ async function refresh() {
     caseNames.value = Object.fromEntries(testCases.value.map((tc) => [tc.id, tc.name]))
     agentNames.value = Object.fromEntries(agents.value.map((a) => [a.id, a.name]))
     loaded.value = true
+    publishQAContext()
   } catch (e) {
     // Backend without Postgres reports 503 (surfaced as Huma's detail
     // message) — hide the panel quietly in that case.
