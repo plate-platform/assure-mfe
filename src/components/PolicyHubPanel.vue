@@ -106,8 +106,8 @@
                 class="rounded-md bg-slate-50 dark:bg-slate-800/60 px-3 py-2"
               >
                 <div class="flex items-center gap-2">
-                  <span v-if="c.locator?.section" class="text-[11px] font-semibold text-purple-600 dark:text-purple-400">§{{ c.locator.section }}</span>
-                  <span class="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">{{ c.heading || 'clause ' + c.ordinal }}</span>
+                  <span v-if="c.locator?.section" class="text-[11px] font-semibold text-purple-600 dark:text-purple-400 shrink-0">§{{ c.locator.section }}</span>
+                  <span class="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">{{ cleanHeading(c) }}</span>
                 </div>
                 <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{{ c.text }}</p>
               </div>
@@ -467,6 +467,16 @@ async function sync() {
   } finally {
     mutating.value = false
   }
+}
+
+// Strip a leading section marker (§, "4.2", "§4.2") from the heading — the §
+// badge already shows the section, so we don't want "§4.2 §4.2 Refund eligibility".
+function cleanHeading(c) {
+  const h = (c.heading || '')
+    .replace(/^§?\s*\d+(?:\.\d+)*\.?/, '')
+    .replace(/^§\s*/, '')
+    .trim()
+  return h || `Clause ${c.ordinal}`
 }
 
 function statusClass(status) {
