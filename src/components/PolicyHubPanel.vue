@@ -31,6 +31,7 @@
 
     <div class="p-4 space-y-5">
       <p v-if="error" class="text-sm text-red-600 dark:text-red-400">{{ error }}</p>
+      <p v-if="notice" class="text-sm text-emerald-600 dark:text-emerald-400">{{ notice }}</p>
 
       <!-- Sources -->
       <EmptyState
@@ -167,16 +168,32 @@
 
         <!-- Rules -->
         <div class="pt-1">
-          <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-100 mb-2">Rules ({{ rules.length }})</h3>
+          <div class="flex items-center justify-between mb-2 gap-3 flex-wrap">
+            <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Rules ({{ visibleRules.length }})</h3>
+            <div class="flex items-center gap-3 text-xs">
+              <button
+                v-if="duplicateRules.length"
+                type="button"
+                class="text-amber-600 dark:text-amber-400 hover:underline disabled:opacity-50"
+                :disabled="cleaning"
+                @click="cleanUpDuplicates"
+              >
+                {{ cleaning ? 'Cleaning…' : `Clean up ${duplicateRules.length} duplicate${duplicateRules.length === 1 ? '' : 's'}` }}
+              </button>
+              <label class="inline-flex items-center gap-1 text-slate-400 select-none cursor-pointer">
+                <input v-model="showRetired" type="checkbox" class="h-3 w-3 rounded border-slate-300" /> show retired
+              </label>
+            </div>
+          </div>
           <EmptyState
-            v-if="!rules.length"
+            v-if="!visibleRules.length"
             :icon="SparklesIcon"
             title="No rules yet"
             description="Compile a snapshot to draft rules from its clauses."
           />
           <div v-else class="space-y-2">
             <div
-              v-for="r in rules"
+              v-for="r in visibleRules"
               :key="r.id"
               class="rounded-lg border border-slate-200 dark:border-slate-700 p-3"
             >
@@ -228,7 +245,7 @@
                   <Button v-if="canApprove(r)" variant="secondary" size="xs" :loading="ruleBusy === r.id" @click="setStatus(r, 'approved')">Approve</Button>
                   <Button v-if="r.status === 'approved'" variant="purple" size="xs" :loading="ruleBusy === r.id" @click="setStatus(r, 'active')">Activate</Button>
                   <Button v-if="r.status !== 'retired' && r.status !== 'needs_clarification'" variant="ghost" size="xs" :loading="ruleBusy === r.id" @click="setStatus(r, 'needs_clarification')">Flag</Button>
-                  <Button v-if="r.status === 'active'" variant="ghost" size="xs" :loading="ruleBusy === r.id" @click="setStatus(r, 'retired')">Retire</Button>
+                  <Button v-if="r.status !== 'retired'" variant="ghost" size="xs" :loading="ruleBusy === r.id" @click="setStatus(r, 'retired')">Retire</Button>
                 </div>
               </div>
             </div>
@@ -339,6 +356,7 @@ const props = defineProps({ projectId: { type: String, required: true } })
 const available = ref(true)
 const loading = ref(false)
 const error = ref('')
+const notice = ref('')
 const mutating = ref(false)
 
 const sources = ref([])
@@ -451,6 +469,12 @@ const syncForm = reactive({ url: '', source_version: '' })
 
 const selectedSource = computed(() => sources.value.find((s) => s.id === selectedSourceId.value) || null)
 
+// Retired rules are history — hide them unless asked for.
+const showRetired = ref(false)
+const visibleRules = computed(() =>
+  showRetired.value ? rules.value : rules.value.filter((r) => r.status !== 'retired'),
+)
+
 onMounted(refresh)
 watch(() => props.projectId, refresh)
 
@@ -502,16 +526,65 @@ async function selectSnapshot(id) {
   clauses.value = (await assureApi.listPolicyClauses(id)) || []
 }
 
-async function compile(snapshotId) {
+// Compiling is not idempotent — the backend refuses (409) when the snapshot
+// already has rules, so a stray second click can't silently stack duplicates.
+// Confirm, then recompile with replace=true (approved/active rules are kept).
+async function compile(snapshotId, replace = false) {
   compiling.value = snapshotId
   error.value = ''
   try {
-    await assureApi.compilePolicySnapshot(snapshotId)
+    const res = await assureApi.compilePolicySnapshot(snapshotId, replace ? { replace: true } : {})
+    if (res?.superseded) {
+      notice.value = `Retired ${res.superseded} superseded draft${res.superseded === 1 ? '' : 's'}` +
+        (res.kept_approved ? `; kept ${res.kept_approved} approved/active` : '')
+    }
     await loadSourceDetail()
   } catch (e) {
-    error.value = 'Compile failed: ' + String(e?.message || e)
+    const msg = String(e?.message || e)
+    // 409 → the snapshot already has rules; ask before replacing.
+    if (/already has \d+ compiled rule/.test(msg)) {
+      compiling.value = ''
+      if (window.confirm(`${msg}\n\nRecompile and retire the existing drafts?`)) {
+        return compile(snapshotId, true)
+      }
+      return
+    }
+    error.value = 'Compile failed: ' + msg
   } finally {
     compiling.value = ''
+  }
+}
+
+// Retire every superseded duplicate: for each rule_key keep the newest
+// non-retired rule, retire the older ones. Approved/active are never touched —
+// silently switching off an enforcing rule is the one thing we don't do.
+const cleaning = ref(false)
+const duplicateRules = computed(() => {
+  const live = rules.value.filter((r) => r.status !== 'retired')
+  const newestByKey = {}
+  for (const r of live) {
+    const k = r.rule_key || r.id
+    if (!newestByKey[k] || new Date(r.created_at) > new Date(newestByKey[k].created_at)) newestByKey[k] = r
+  }
+  return live.filter(
+    (r) => r.status !== 'approved' && r.status !== 'active' && newestByKey[r.rule_key || r.id]?.id !== r.id,
+  )
+})
+
+async function cleanUpDuplicates() {
+  if (!duplicateRules.value.length) return
+  if (!window.confirm(`Retire ${duplicateRules.value.length} older duplicate rule(s)? Approved and active rules are kept.`)) return
+  cleaning.value = true
+  try {
+    for (const r of duplicateRules.value) {
+      await assureApi.setPolicyRuleStatus(r.id, { status: 'retired', actor: 'cleanup' })
+    }
+    rules.value = (await assureApi.listPolicyRules(props.projectId)) || []
+    notice.value = 'Duplicates retired'
+  } catch (e) {
+    error.value = String(e?.message || e)
+  } finally {
+    cleaning.value = false
   }
 }
 

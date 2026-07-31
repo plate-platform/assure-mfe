@@ -672,8 +672,8 @@ class AssureAPI {
   async listPolicyClauses(snapshotId) {
     return this.request(`/policy/snapshots/${encodeURIComponent(snapshotId)}/clauses`)
   }
-  async compilePolicySnapshot(snapshotId) {
-    return this.request(`/policy/snapshots/${encodeURIComponent(snapshotId)}/compile`, { method: 'POST', body: '{}', timeoutMs: 120000 })
+  async compilePolicySnapshot(snapshotId, data = {}) {
+    return this.request(`/policy/snapshots/${encodeURIComponent(snapshotId)}/compile`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 120000 })
   }
   async listPolicyRules(projectId) {
     return this.request(`/policy/rules?project_id=${encodeURIComponent(projectId)}`)
