@@ -208,6 +208,20 @@
                       Attach tests
                     </button>
                   </p>
+                  <!-- Scope + applicability: when this rule governs a run -->
+                  <p class="text-[11px] mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span class="text-slate-400">
+                      {{ (r.agent_scope || []).length
+                        ? `Agents: ${(r.agent_scope || []).map(agentName).join(', ')}`
+                        : 'All agents' }}
+                    </span>
+                    <span v-if="r.config?.applicability_rules" class="text-slate-500 dark:text-slate-400">
+                      · Applies when {{ conditionSummary(r) }}
+                    </span>
+                    <span v-else class="text-amber-600 dark:text-amber-400" title="No machine-evaluable condition — this rule's checks run on every bound test, even scenarios it shouldn't govern.">
+                      · Unconditional
+                    </span>
+                  </p>
                   <p v-if="r.config?.block_reason" class="text-[11px] text-amber-600 dark:text-amber-400 mt-1">⚠ {{ r.config.block_reason }}</p>
                 </div>
                 <div class="flex flex-col gap-1 shrink-0">
@@ -390,11 +404,36 @@ async function saveAttach() {
   }
 }
 
+// Agents, so a rule's scope reads as names rather than ids.
+const agents = ref([])
+function agentName(id) {
+  return agents.value.find((a) => a.id === id)?.name || id.slice(0, 8)
+}
+
+const OP_LABEL = { eq: '=', neq: '≠', lt: '<', lte: '≤', gt: '>', gte: '≥', in: 'is one of', exists: 'is set' }
+function condText(c) {
+  return c.op === 'exists' ? `${c.fact} is set` : `${c.fact} ${OP_LABEL[c.op] || c.op} ${c.value}`
+}
+// Plain-language summary of a rule's precondition.
+function conditionSummary(r) {
+  const a = r.config?.applicability_rules || {}
+  const parts = []
+  if (a.all?.length) parts.push(a.all.map(condText).join(' and '))
+  if (a.any?.length) parts.push('(' + a.any.map(condText).join(' or ') + ')')
+  return parts.join(' and ') || 'always'
+}
+
 async function loadTestCases() {
   try {
-    testCases.value = (await assureApi.listAgentTestCases(props.projectId)) || []
+    const [cases, agentList] = await Promise.all([
+      assureApi.listAgentTestCases(props.projectId),
+      assureApi.listQAAgents(props.projectId),
+    ])
+    testCases.value = cases || []
+    agents.value = agentList || []
   } catch {
     testCases.value = []
+    agents.value = []
   }
 }
 

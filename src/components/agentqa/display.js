@@ -68,7 +68,16 @@ export const TONE_CHIP = {
 
 // evalOutcome maps a result to {icon: pass|fail|inconclusive, tone}.
 export function evalOutcome(result) {
-  if (result.status === 'inconclusive') return { state: 'inconclusive', tone: 'default', label: 'Inconclusive' }
+  if (result.status === 'inconclusive') {
+    // A policy rule that didn't govern this scenario is a deliberate stand-down,
+    // not an unknown — say which, so a skipped rule is auditable at a glance.
+    if (String(result.eval_id || '').startsWith('policy:')) {
+      return String(result.reason || '').includes('cannot evaluate')
+        ? { state: 'inconclusive', tone: 'warning', label: 'Not evaluated' }
+        : { state: 'inconclusive', tone: 'default', label: 'Not applicable' }
+    }
+    return { state: 'inconclusive', tone: 'default', label: 'Inconclusive' }
+  }
   if (result.status === 'error') return { state: 'error', tone: 'warning', label: 'Check error' }
   return result.pass
     ? { state: 'pass', tone: 'success', label: 'Passed' }
