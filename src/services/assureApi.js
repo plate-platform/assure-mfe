@@ -653,6 +653,38 @@ class AssureAPI {
     return this.request(`/agent-qa/test-cases/${encodeURIComponent(id)}`, { method: 'DELETE' })
   }
 
+  // ── Policy Hub (Track B) ──
+  async listPolicySources(projectId) {
+    return this.request(`/policy/sources?project_id=${encodeURIComponent(projectId)}`)
+  }
+  async createPolicySource(data) {
+    return this.request('/policy/sources', { method: 'POST', body: JSON.stringify(data) })
+  }
+  async uploadPolicySnapshot(sourceId, data) {
+    return this.request(`/policy/sources/${encodeURIComponent(sourceId)}/snapshots`, { method: 'POST', body: JSON.stringify(data), timeoutMs: this.importRequestTimeoutMs })
+  }
+  async syncPolicySource(sourceId, data) {
+    return this.request(`/policy/sources/${encodeURIComponent(sourceId)}/sync`, { method: 'POST', body: JSON.stringify(data), timeoutMs: this.importRequestTimeoutMs })
+  }
+  async listPolicySnapshots(sourceId) {
+    return this.request(`/policy/sources/${encodeURIComponent(sourceId)}/snapshots`)
+  }
+  async listPolicyClauses(snapshotId) {
+    return this.request(`/policy/snapshots/${encodeURIComponent(snapshotId)}/clauses`)
+  }
+  async compilePolicySnapshot(snapshotId) {
+    return this.request(`/policy/snapshots/${encodeURIComponent(snapshotId)}/compile`, { method: 'POST', body: '{}', timeoutMs: 120000 })
+  }
+  async listPolicyRules(projectId) {
+    return this.request(`/policy/rules?project_id=${encodeURIComponent(projectId)}`)
+  }
+  async setPolicyRuleStatus(id, data) {
+    return this.request(`/policy/rules/${encodeURIComponent(id)}/status`, { method: 'POST', body: JSON.stringify(data) })
+  }
+  async policyImpact(sourceId, data) {
+    return this.request(`/policy/sources/${encodeURIComponent(sourceId)}/impact`, { method: 'POST', body: JSON.stringify(data) })
+  }
+
   async deleteAgentRun(id) {
     return this.request(`/agent-qa/runs/${encodeURIComponent(id)}`, { method: 'DELETE' })
   }

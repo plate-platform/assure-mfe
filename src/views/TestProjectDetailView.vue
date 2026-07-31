@@ -1072,7 +1072,10 @@
       </template>
 
       <!-- Agent Testing tab (panel hides itself when the backend doesn't support it) -->
-      <AgentQAPanel v-else :project-id="projectId" />
+      <AgentQAPanel v-else-if="activeTab === 'agents'" :project-id="projectId" />
+
+      <!-- Policy Hub tab (Track B; panel hides itself on non-Postgres backends) -->
+      <PolicyHubPanel v-else-if="activeTab === 'policy'" :project-id="projectId" />
     </template>
 
     <!-- Create Suite Modal -->
@@ -1458,6 +1461,7 @@ import {
   GlobeAltIcon,
   CommandLineIcon,
   CpuChipIcon,
+  ShieldCheckIcon,
   CodeBracketIcon,
   CodeBracketSquareIcon,
   ArrowTopRightOnSquareIcon,
@@ -1480,6 +1484,7 @@ import { PageHeader, Card, Button, Badge, StatusBadge, EmptyState, LoadingSpinne
 import StepEditor from '@/components/StepEditor.vue'
 import CodeWorkspace from '@/components/CodeWorkspace.vue'
 import AgentQAPanel from '@/components/AgentQAPanel.vue'
+import PolicyHubPanel from '@/components/PolicyHubPanel.vue'
 import { assureApi } from '@/services/assureApi'
 import { usePermissions } from '@/composables/usePermissions'
 // Plan 03 Phase 2e — extension seam for enterprise overlays.
@@ -1492,16 +1497,17 @@ const { canCreateTest, canUpdateTest, canDeleteTest, canTriggerTestRun, isEditor
 const route = useRoute()
 const router = useRouter()
 
-// ── Sub-tabs: Web Tests vs Agent Testing (deep-linkable via ?tab=agents) ──
+// ── Sub-tabs: Web Tests / Agent Testing / Policy Hub (deep-linkable via ?tab=) ──
 const projectTabs = [
   { key: 'tests', label: 'Web Tests', icon: CommandLineIcon },
   { key: 'agents', label: 'Agent Testing', icon: CpuChipIcon, sparkle: true },
+  { key: 'policy', label: 'Policy Hub', icon: ShieldCheckIcon, sparkle: true },
 ]
-const activeTab = ref(route.query.tab === 'agents' ? 'agents' : 'tests')
+const activeTab = ref(['agents', 'policy'].includes(route.query.tab) ? route.query.tab : 'tests')
 
 function switchTab(key) {
   activeTab.value = key
-  router.replace({ query: { ...route.query, tab: key === 'agents' ? 'agents' : undefined } })
+  router.replace({ query: { ...route.query, tab: key === 'tests' ? undefined : key } })
 }
 const projectId = ref(route.params.id)
 
