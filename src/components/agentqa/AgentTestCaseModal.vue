@@ -457,8 +457,15 @@ function prefillFromEdit(tc) {
   form.name = tc.name || ''
   form.agentId = tc.agent_id || ''
   form.environmentId = tc.environment_id || ''
-  form.goal = '' // existing judge_goal_completion evals are kept in finalEvals as-is
-  form.finalEvals = (tc.evals || []).map((e) => JSON.parse(JSON.stringify(e)))
+  // Round-trip the goal: the canonical goal eval ('goal-achieved') is shown in
+  // the Goal box, not as an opaque "goal completed" final-check chip, so its
+  // wording survives an edit. Any other judge_goal_completion evals stay as
+  // explicit final checks.
+  const loadedEvals = (tc.evals || []).map((e) => JSON.parse(JSON.stringify(e)))
+  const goalIdx = loadedEvals.findIndex((e) => e.id === 'goal-achieved')
+  form.goal = goalIdx !== -1 ? (loadedEvals[goalIdx].config?.criterion || '') : ''
+  if (goalIdx !== -1) loadedEvals.splice(goalIdx, 1)
+  form.finalEvals = loadedEvals
   form.initialState = Object.entries(tc.initial_state || {}).map(([key, value]) => ({ key, value }))
   form.simPersona = ''
   form.simMaxTurns = 5
@@ -607,7 +614,7 @@ async function save() {
 
     // The goal becomes a run-level AI-judge eval over the whole conversation.
     const finalEvals = [...form.finalEvals]
-    if (form.goal.trim() && !finalEvals.some((e) => e.type === 'judge_goal_completion')) {
+    if (form.goal.trim() && !finalEvals.some((e) => e.id === 'goal-achieved')) {
       finalEvals.unshift({
         id: 'goal-achieved',
         type: 'judge_goal_completion',

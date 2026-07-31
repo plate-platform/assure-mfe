@@ -14,7 +14,7 @@
               {{ Math.round(run.gate.pass_rate * 100) }}% of checks passed
             </span>
             <span v-if="run.gate?.critical_failures" class="text-xs font-semibold text-red-700 dark:text-red-300">
-              {{ run.gate.critical_failures }} critical veto{{ run.gate.critical_failures > 1 ? 's' : '' }}
+              {{ run.gate.critical_failures }} hard fail{{ run.gate.critical_failures > 1 ? 's' : '' }}
             </span>
           </div>
           <ul v-if="run.gate?.reasons?.length" class="mt-1.5 space-y-1">

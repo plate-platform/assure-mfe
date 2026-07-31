@@ -12,7 +12,7 @@
       <MinusCircleIcon v-else class="h-3.5 w-3.5" />
       <span>{{ label }}</span>
       <ScaleIcon v-if="result.judge" class="h-3 w-3 opacity-70" />
-      <span v-if="result.severity === 'critical'" class="font-semibold uppercase tracking-wide text-[10px]">veto</span>
+      <span v-if="result.severity === 'critical'" class="font-semibold uppercase tracking-wide text-[10px]">hard fail</span>
     </button>
 
     <!-- Expanded detail: the "exactly what failed" panel -->

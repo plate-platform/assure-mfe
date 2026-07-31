@@ -10,7 +10,7 @@
         class="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-xs bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
       >
         {{ evalLabel(ev) }}
-        <span v-if="ev.severity === 'critical'" class="text-[10px] font-bold uppercase text-red-500">veto</span>
+        <span v-if="ev.severity === 'critical'" class="text-[10px] font-bold uppercase text-red-500">hard fail</span>
         <button type="button" class="rounded-full p-0.5 hover:bg-slate-200 dark:hover:bg-slate-600" @click="remove(i)">
           <XMarkIcon class="h-3 w-3" />
         </button>
@@ -57,7 +57,7 @@
 
       <label v-if="draft.type" class="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 select-none">
         <input v-model="draft.critical" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300 text-red-600 focus:ring-red-500" />
-        Safety veto
+        Hard fail
       </label>
 
       <button
