@@ -303,6 +303,31 @@
                   <EvalBuilder v-model="form.finalEvals" label="Final checks (judge the whole conversation)" />
                 </div>
 
+                <!-- Policy coverage: which active Policy Hub rules grade this test -->
+                <div v-if="enforcingRules.length" class="rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+                  <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+                    Policy coverage — active rules that also grade this test
+                  </p>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="r in enforcingRules"
+                      :key="r.id"
+                      type="button"
+                      class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors"
+                      :class="form.policyRuleKeys.includes(r.rule_key)
+                        ? 'border-purple-400 bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300'
+                        : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-slate-300'"
+                      @click="togglePolicyRule(r.rule_key)"
+                    >
+                      <CheckIcon v-if="form.policyRuleKeys.includes(r.rule_key)" class="h-3 w-3" />
+                      {{ ruleLabel(r) }}
+                    </button>
+                  </div>
+                  <p class="mt-1.5 text-[11px] text-slate-400">
+                    Selected rules run their checks on every run of this test, citing the policy clause on failure.
+                  </p>
+                </div>
+
                 <!-- Advanced -->
                 <details class="group">
                   <summary class="text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer select-none inline-flex items-center gap-1">
@@ -357,6 +382,7 @@ import {
   BeakerIcon,
   ChatBubbleLeftRightIcon,
   ChatBubbleOvalLeftIcon,
+  CheckIcon,
   ChevronRightIcon,
   PlusIcon,
   ScaleIcon,
@@ -365,6 +391,7 @@ import {
 import { Button } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
 import EvalBuilder from './EvalBuilder.vue'
+import { isBound, isEnforcing, ruleLabel, withRuleTags } from './policyTags'
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -426,6 +453,7 @@ const form = reactive({
   simMaxTurns: 5,
   simFirstMessage: '',
   manualMaxTurns: 6,
+  policyRuleKeys: [],
 })
 
 // Reset to a fresh create, or prefill from an existing case for editing,
@@ -434,6 +462,7 @@ watch(
   () => props.show,
   (open) => {
     if (!open) return
+    loadPolicyRules()
     if (props.editCase) prefillFromEdit(props.editCase)
     else resetForm()
   },
@@ -449,11 +478,39 @@ function resetForm() {
     name: '', goal: '', agentId: '', environmentId: '',
     turns: [{ input: '', evals: [] }], finalEvals: [], initialState: [],
     simPersona: '', simMaxTurns: 5, simFirstMessage: '', manualMaxTurns: 6,
+    policyRuleKeys: [],
   })
+}
+
+// ── Policy coverage ──
+// Active Policy Hub rules can grade this test too; selecting one writes the
+// clause:/rule: tags the backend binder reads.
+const policyRules = ref([])
+const enforcingRules = computed(() => policyRules.value.filter(isEnforcing))
+
+async function loadPolicyRules() {
+  try {
+    policyRules.value = (await assureApi.listPolicyRules(props.projectId)) || []
+  } catch {
+    policyRules.value = [] // Policy Hub unavailable (503) — the section just hides
+  }
+  // Selection is derived once the rules are known (tags → checked chips).
+  if (props.editCase) {
+    form.policyRuleKeys = enforcingRules.value
+      .filter((r) => isBound(props.editCase.scenario_tags, r))
+      .map((r) => r.rule_key)
+  }
+}
+
+function togglePolicyRule(key) {
+  const i = form.policyRuleKeys.indexOf(key)
+  if (i === -1) form.policyRuleKeys.push(key)
+  else form.policyRuleKeys.splice(i, 1)
 }
 
 function prefillFromEdit(tc) {
   error.value = ''
+  form.policyRuleKeys = [] // filled by loadPolicyRules() once rules resolve
   form.name = tc.name || ''
   form.agentId = tc.agent_id || ''
   form.environmentId = tc.environment_id || ''
@@ -645,15 +702,19 @@ async function save() {
       payload.max_turns = manualMaxTurns
     }
 
+    // Policy coverage → clause:/rule: tags (non-policy tags are preserved).
+    const selectedRules = enforcingRules.value.filter((r) => form.policyRuleKeys.includes(r.rule_key))
+
     if (isEdit.value) {
-      // Content-only update — preserve category/tags/interactive; approval
-      // stays a separate action so a draft isn't silently activated.
+      // Content-only update — preserve category/interactive; approval stays a
+      // separate action so a draft isn't silently activated.
       payload.category = props.editCase.category || ''
-      payload.scenario_tags = props.editCase.scenario_tags || []
+      payload.scenario_tags = withRuleTags(props.editCase.scenario_tags, selectedRules)
       if (props.editCase.interactive) payload.interactive = true
       const updated = await assureApi.updateAgentTestCase(props.editCase.id, payload)
       emit('updated', updated)
     } else {
+      if (selectedRules.length) payload.scenario_tags = withRuleTags([], selectedRules)
       const created = await assureApi.createAgentTestCase(payload)
       emit('created', created)
     }

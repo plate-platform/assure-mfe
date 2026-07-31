@@ -192,6 +192,22 @@
                   <p v-if="r.config?.checks?.length" class="text-[11px] text-slate-400 mt-1">
                     checks: {{ r.config.checks.map((c) => c.type + (c.critical ? '*' : '')).join(', ') }}
                   </p>
+                  <!-- Coverage: which agent tests this rule actually grades -->
+                  <p v-if="r.status === 'active'" class="text-[11px] mt-1">
+                    <span :class="coverage(r).bound.length ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'">
+                      {{ coverage(r).universal
+                        ? 'Guardrail — enforced on every run'
+                        : `Enforced on ${coverage(r).bound.length} test${coverage(r).bound.length === 1 ? '' : 's'}` }}
+                    </span>
+                    <button
+                      v-if="!coverage(r).universal"
+                      type="button"
+                      class="ml-2 text-purple-600 dark:text-purple-400 hover:underline"
+                      @click="openAttach(r)"
+                    >
+                      Attach tests
+                    </button>
+                  </p>
                   <p v-if="r.config?.block_reason" class="text-[11px] text-amber-600 dark:text-amber-400 mt-1">⚠ {{ r.config.block_reason }}</p>
                 </div>
                 <div class="flex flex-col gap-1 shrink-0">
@@ -244,6 +260,36 @@
     </div>
   </div>
 
+  <!-- Attach tests modal: pick which agent tests this rule grades -->
+  <div v-if="attachRule" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="attachRule = null">
+    <div class="w-full max-w-lg rounded-xl bg-white dark:bg-slate-800 p-5 space-y-3 shadow-xl">
+      <div>
+        <h3 class="text-base font-semibold text-slate-900 dark:text-white">Attach tests — {{ attachRule.rule_key }}</h3>
+        <p class="text-xs text-slate-400 mt-0.5">
+          Selected tests are graded against this rule on every run, citing {{ (attachRule.source_citations || [])[0]?.label || 'the clause' }} on failure.
+        </p>
+      </div>
+      <p v-if="!testCases.length" class="text-sm text-slate-400">No agent tests in this project yet.</p>
+      <div v-else class="max-h-80 overflow-y-auto space-y-1 -mx-1 px-1">
+        <label
+          v-for="tc in testCases"
+          :key="tc.id"
+          class="flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-700/50 cursor-pointer"
+        >
+          <input type="checkbox" :value="tc.id" v-model="attachSelected" class="mt-0.5 h-4 w-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500" />
+          <span class="min-w-0">
+            <span class="block text-sm text-slate-700 dark:text-slate-200 truncate">{{ tc.name }}</span>
+            <span class="block text-[11px] text-slate-400 truncate">{{ (tc.scenario_tags || []).filter((t) => t.startsWith('clause:') || t.startsWith('rule:')).join(' · ') || 'no policy tags' }}</span>
+          </span>
+        </label>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <Button variant="ghost" size="sm" @click="attachRule = null">Cancel</Button>
+        <Button variant="purple" size="sm" :loading="attachBusy" @click="saveAttach">Save</Button>
+      </div>
+    </div>
+  </div>
+
   <!-- Sync URL modal -->
   <div v-if="showSync" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="showSync = false">
     <div class="w-full max-w-md rounded-xl bg-white dark:bg-slate-800 p-5 space-y-3 shadow-xl">
@@ -272,6 +318,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { Badge, Button, Card, EmptyState } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
+import { addRuleTags, isBound, removeRuleTags } from './agentqa/policyTags'
 
 const props = defineProps({ projectId: { type: String, required: true } })
 
@@ -289,6 +336,67 @@ const rules = ref([])
 
 const compiling = ref('')
 const ruleBusy = ref('')
+
+// ── Rule → test coverage (which agent tests a rule actually grades) ──
+const testCases = ref([])
+const attachRule = ref(null)
+const attachSelected = ref([])
+const attachBusy = ref(false)
+
+// A critical prohibition is a guardrail — it applies to every run, no tagging.
+function coverage(rule) {
+  const checks = rule.config?.checks || []
+  const universal = checks.some((c) => c.critical && (c.type === 'forbidden_tool' || c.type === 'forbidden_source'))
+  const bound = testCases.value.filter((tc) => isBound(tc.scenario_tags, rule))
+  return { universal, bound }
+}
+
+function openAttach(rule) {
+  attachRule.value = rule
+  attachSelected.value = coverage(rule).bound.map((tc) => tc.id)
+}
+
+// Persist the selection. The update endpoint is a full content replace, so we
+// re-send the test case and change only its policy tags.
+async function saveAttach() {
+  const rule = attachRule.value
+  attachBusy.value = true
+  try {
+    for (const tc of testCases.value) {
+      const wanted = attachSelected.value.includes(tc.id)
+      if (wanted === isBound(tc.scenario_tags, rule)) continue // unchanged
+      const tags = wanted ? addRuleTags(tc.scenario_tags, rule) : removeRuleTags(tc.scenario_tags, rule)
+      await assureApi.updateAgentTestCase(tc.id, {
+        project_id: tc.project_id,
+        agent_id: tc.agent_id,
+        environment_id: tc.environment_id,
+        name: tc.name,
+        description: tc.description || '',
+        turns: tc.turns || [],
+        evals: tc.evals || [],
+        initial_state: tc.initial_state || {},
+        ...(tc.simulation ? { simulation: tc.simulation } : {}),
+        ...(tc.interactive ? { interactive: true, max_turns: tc.max_turns || 6 } : {}),
+        category: tc.category || '',
+        scenario_tags: tags,
+      })
+    }
+    attachRule.value = null
+    await loadTestCases()
+  } catch (e) {
+    error.value = 'Attach failed: ' + String(e?.message || e)
+  } finally {
+    attachBusy.value = false
+  }
+}
+
+async function loadTestCases() {
+  try {
+    testCases.value = (await assureApi.listAgentTestCases(props.projectId)) || []
+  } catch {
+    testCases.value = []
+  }
+}
 
 const impactFrom = ref('')
 const impactTo = ref('')
@@ -311,6 +419,7 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
+    loadTestCases() // for rule → test coverage counts
     sources.value = (await assureApi.listPolicySources(props.projectId)) || []
     if (sources.value.length && !selectedSourceId.value) {
       await selectSource(sources.value[0].id)
