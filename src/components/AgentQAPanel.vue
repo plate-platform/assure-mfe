@@ -23,9 +23,6 @@
           <Button variant="ghost" size="sm" :disabled="loading || !available" @click="refresh">
             <ArrowPathIcon class="h-4 w-4" :class="loading ? 'animate-spin' : ''" />
           </Button>
-          <Button variant="ghost" size="sm" :disabled="!available" title="Ask Plate about Agent QA — explains checks, personas, gating, and drift" @click="askAboutAgentQA">
-            <ChatBubbleLeftRightIcon class="h-4 w-4 mr-1" /> Ask Plate
-          </Button>
           <Button variant="secondary" size="sm" :disabled="!available || !agents.length" title="Generate draft tests with AI" @click="showGenerate = true">
             <SparklesIcon class="h-4 w-4 mr-1" /> Generate
           </Button>
@@ -441,7 +438,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { Badge, Button, Card, ConfirmationModal, EmptyState, StatusBadge } from '@/components/common'
 import { assureApi } from '@/services/assureApi'
-import { askPlate, clearAssistantContext, publishAssistantContext } from '@/services/plateAssistant'
+import { clearAssistantContext, publishAssistantContext } from '@/services/plateAssistant'
 import AgentChatModal from './agentqa/AgentChatModal.vue'
 import AgentGenerateTestsModal from './agentqa/AgentGenerateTestsModal.vue'
 import AgentGroupCard from './agentqa/AgentGroupCard.vue'
@@ -585,17 +582,6 @@ function publishQAContext() {
       },
     },
   })
-}
-
-// Open the global Ask Plate panel seeded with a QA-oriented prompt. Opens the
-// one shared assistant (not a second one) — context is already published.
-function askAboutAgentQA() {
-  publishQAContext()
-  const agentNamesList = (agents.value || []).map((a) => a.name).filter(Boolean).slice(0, 5).join(', ')
-  const seed = agentNamesList
-    ? `I'm on the Agent QA (Agent Testing) page in Plate Assure. Help me design tests for these agents: ${agentNamesList}. What checks and personas would you suggest, and how is pass/fail decided?`
-    : `I'm on the Agent QA (Agent Testing) page in Plate Assure. Explain how agent tests work here — the checks, personas, gating/veto, and drift checks.`
-  askPlate(seed, { autoSubmit: false })
 }
 
 async function refresh() {

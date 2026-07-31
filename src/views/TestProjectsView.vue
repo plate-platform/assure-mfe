@@ -204,64 +204,65 @@
     </Card>
     </template>
 
-    <!-- Agent Testing tab: pick a project, test its agents -->
+    <!-- Agent Testing tab: pick a project; toggle between agent tests and its Policy Hub -->
     <template v-else-if="activeTab === 'agents'">
       <PageHeader
-        title="Agent Testing"
-        subtitle="Conversation tests for AI agents — tool checks, ground-truth state, safety gates"
+        :title="agentSubView === 'policy' ? 'Policy Hub' : 'Agent Testing'"
+        :subtitle="agentSubView === 'policy'
+          ? 'Ingest an authoritative policy → compile rules → detect change impact'
+          : 'Conversation tests for AI agents — tool checks, ground-truth state, safety gates'"
       >
         <template #actions>
-          <select
-            v-if="projects.length"
-            v-model="agentProjectId"
-            class="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
-          >
-            <option value="" disabled>Select a project…</option>
-            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
+          <div class="flex items-center gap-2">
+            <select
+              v-if="projects.length"
+              v-model="agentProjectId"
+              class="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
+            >
+              <option value="" disabled>Select a project…</option>
+              <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+            <!-- Sub-view toggle: agent tests vs Policy Hub (next to the project dropdown) -->
+            <div class="inline-flex rounded-lg border border-slate-300 dark:border-slate-600 overflow-hidden shrink-0">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium transition-colors"
+                :class="agentSubView === 'tests'
+                  ? 'bg-purple-600 text-white'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'"
+                @click="agentSubView = 'tests'"
+              >
+                <CpuChipIcon class="h-4 w-4" /> Tests
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium border-l border-slate-300 dark:border-slate-600 transition-colors"
+                :class="agentSubView === 'policy'
+                  ? 'bg-purple-600 text-white'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'"
+                @click="agentSubView = 'policy'"
+              >
+                <ShieldCheckIcon class="h-4 w-4" /> Policy Hub
+              </button>
+            </div>
+          </div>
         </template>
       </PageHeader>
 
       <EmptyState
         v-if="!loading && !projects.length"
         title="Create a project first"
-        description="Agent tests live inside a project. Create one under Web Testing, then come back here to register and test your agents."
+        description="Agent tests and policy live inside a project. Create one under Web Testing, then come back here."
         :icon="FolderIcon"
       />
       <AgentQAPanel
-        v-else-if="agentProjectId"
+        v-else-if="agentProjectId && agentSubView === 'tests'"
         :key="agentProjectId"
         :project-id="agentProjectId"
       />
-    </template>
-
-    <!-- Policy Hub tab: pick a project, manage its policy → rules → impact -->
-    <template v-else-if="activeTab === 'policy'">
-      <PageHeader
-        title="Policy Hub"
-        subtitle="Ingest an authoritative policy → compile rules → detect change impact"
-      >
-        <template #actions>
-          <select
-            v-if="projects.length"
-            v-model="agentProjectId"
-            class="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white focus:ring-2 focus:ring-purple-500"
-          >
-            <option value="" disabled>Select a project…</option>
-            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
-        </template>
-      </PageHeader>
-
-      <EmptyState
-        v-if="!loading && !projects.length"
-        title="Create a project first"
-        description="Policy sources live inside a project. Create one under Web Testing, then manage its policy here."
-        :icon="FolderIcon"
-      />
       <PolicyHubPanel
-        v-else-if="agentProjectId"
-        :key="agentProjectId"
+        v-else-if="agentProjectId && agentSubView === 'policy'"
+        :key="'policy-' + agentProjectId"
         :project-id="agentProjectId"
       />
     </template>
@@ -2069,17 +2070,16 @@ const router = useRouter()
 // Testing deep-links as ?tab=web (legacy ?tab=agents still lands on agents).
 const assureTabs = [
   { key: 'agents', label: 'Agent Testing', icon: CpuChipIcon, sparkle: true },
-  { key: 'policy', label: 'Policy Hub', icon: ShieldCheckIcon, sparkle: true },
   { key: 'projects', label: 'Web Testing', icon: CommandLineIcon },
 ]
-const tabForQuery = { web: 'projects', policy: 'policy' }
-const activeTab = ref(tabForQuery[route.query.tab] || 'agents')
+const activeTab = ref(route.query.tab === 'web' ? 'projects' : 'agents')
 const agentProjectId = ref(localStorage.getItem('agentqa_project') || '')
+// Sub-view inside the Agent Testing tab: agent tests vs this project's Policy Hub.
+const agentSubView = ref(route.query.view === 'policy' ? 'policy' : 'tests')
 
 function switchTab(key) {
   activeTab.value = key
-  const q = key === 'projects' ? 'web' : key === 'policy' ? 'policy' : undefined
-  router.replace({ query: { ...route.query, tab: q } })
+  router.replace({ query: { ...route.query, tab: key === 'projects' ? 'web' : undefined } })
 }
 
 watch(agentProjectId, (id) => {
